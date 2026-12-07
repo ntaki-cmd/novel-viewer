@@ -67,7 +67,11 @@ header .title b{color:var(--fg);font-weight:700}
 #text table{border-collapse:collapse;font-size:.85em;margin:.6em 0}
 #text td,#text th{border:1px solid var(--line);padding:3px 8px}
 .doc-title{font-size:1.4em;font-weight:700;margin:0 0 .2em;line-height:1.4}
-.doc-sub{font-size:.7em;color:var(--sub);margin-bottom:2em;font-family:"Noto Sans JP",sans-serif}
+.doc-sub{font-size:.7em;color:var(--sub);margin-bottom:2em;font-family:"Noto Sans JP",sans-serif;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.copybtn{border:1px solid var(--line);background:var(--panel);color:var(--fg);border-radius:8px;padding:4px 12px;font-size:12px;display:inline-flex;align-items:center;gap:5px;font-family:"Noto Sans JP",sans-serif}
+.copybtn:hover{border-color:var(--accent)}
+.copybtn svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.copyrow{max-width:var(--width);margin:0 auto 14px;padding:0 24px;display:flex;justify-content:center}
 .pager{max-width:var(--width);margin:0 auto 60px;padding:0 24px;display:flex;gap:10px}
 .pager button{flex:1;padding:12px;border:1px solid var(--line);background:var(--panel);border-radius:10px;text-align:left;font-size:12px;min-width:0}
 .pager button:hover{border-color:var(--accent)}
@@ -634,13 +638,15 @@ async function openFile(path, opts = {}){
   view().innerHTML = `
     <article id="text">
       <div class="doc-title">${esc(displayName(path))}</div>
-      <div class="doc-sub">${esc(sub)}　·　${stats(text).noSpace.toLocaleString()}字</div>
+      <div class="doc-sub"><span>${esc(sub)}　·　${stats(text).noSpace.toLocaleString()}字</span><button class="copybtn" data-copy><svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>本文をすべてコピー</button></div>
       ${body}
     </article>
+    <div class="copyrow"><button class="copybtn" data-copy><svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>本文をすべてコピー</button></div>
     <nav class="pager">
       <button class="prev" ${prev ? "" : "disabled"} data-p="${prev ? esc(prev) : ""}"><small>← 前</small><span>${prev ? esc(displayName(prev)) : ""}</span></button>
       <button class="next" ${next ? "" : "disabled"} data-p="${next ? esc(next) : ""}"><small>次 →</small><span>${next ? esc(displayName(next)) : ""}</span></button>
     </nav>`;
+  view().querySelectorAll("[data-copy]").forEach(b => b.onclick = () => copyCurrentText());
   view().querySelectorAll(".pager button").forEach(b => b.onclick = () => { if (b.dataset.p){ openFile(b.dataset.p); revealInTree(b.dataset.p); } });
   const rd = $("#reader");
   if (opts.keepScroll) rd.scrollTop = prevScroll;
@@ -839,6 +845,22 @@ function closeDrawer(){ document.body.classList.remove("drawer-open"); }
 function selectTab(tab){
   document.querySelectorAll(".tabs [data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
   document.querySelectorAll(".pane").forEach(p => p.classList.toggle("on", p.id === "pane-" + tab));
+}
+async function copyCurrentText(){
+  const text = S.currentText;
+  if (text == null){ toast("コピーする本文がありません"); return; }
+  let ok = false;
+  try{ if (navigator.clipboard && window.isSecureContext){ await navigator.clipboard.writeText(text); ok = true; } }catch(e){}
+  if (!ok){
+    // 古いブラウザ・iPhone向けの予備手段
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.top = "0"; ta.style.left = "0"; ta.style.opacity = "0"; ta.style.fontSize = "16px";
+    document.body.appendChild(ta);
+    ta.focus(); ta.select(); ta.setSelectionRange(0, text.length);
+    try{ ok = document.execCommand("copy"); }catch(e){ ok = false; }
+    ta.remove();
+  }
+  toast(ok ? `コピーしました（${stats(text).noSpace.toLocaleString()}字）` : "コピーできませんでした。本文を長押しして選択してください");
 }
 function toast(msg){ const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove("show"), 2200); }
 
