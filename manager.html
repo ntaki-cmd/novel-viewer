@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>小説管理 × GitHub</title>
+<meta name="claude:search" content="GitHubの小説置き場リポジトリをZIPで読み込み、シリーズと作品ごとのフォルダに分けて原稿を読める小説管理ページ。未完の作品を進行状況と次の一手で一覧する進行管理の画面もある。左に作品の木、右に本文を横書きか縦書きで表示する、書庫や原稿管理ツールのような画面。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@400;600&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+/* VOICE 静かな書庫 / IDEA 原稿棚と進行表 / PICTURE 作品の木と進行表 / COLOUR 既存の配色を継承 / TYPE 本文は明朝、UIは角ゴシック */
+:root{--ui:"Zen Kaku Gothic New","Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif;--text:"Shippori Mincho","Hiragino Mincho ProN","Yu Mincho",serif}
+:root,:root[data-skin="auto"],:root[data-skin="ainezu"]{color-scheme:light;--bg:#EDEFF2;--side:#E2E5EA;--panel:#F8F9FA;--ink:#1E2430;--sub:#5C6472;--line:#CBD0D8;--accent:#2E4A7A;--accent-soft:#D8E0EE;--sel:#D3DAE6;--warn:#94485A;--chip:#F8F9FA;--on-accent:#F8F9FA;--s-idea:#7A808C;--s-draft:#A8741C;--s-kari:#2E4A7A;--s-done:#3F7352;--s-pause:#94485A;--side-ink:var(--ink);--side-sub:var(--sub);--side-line:var(--line);--side-tag:var(--panel);--side-hover:var(--accent-soft)}
+@media (prefers-color-scheme: dark){:root[data-skin="auto"]:not([data-theme="light"]){color-scheme:dark;--bg:#141922;--side:#1B2230;--panel:#10141B;--ink:#E6E2D6;--sub:#9AA0AC;--line:#2E3746;--accent:#C9A45C;--accent-soft:#262E3D;--sel:#283246;--warn:#CF8597;--chip:#10141B;--on-accent:#141922;--s-idea:#8E95A2;--s-draft:#D8A64A;--s-kari:#7FA3D6;--s-done:#7DB38F;--s-pause:#CF8597;--side-ink:var(--ink);--side-sub:var(--sub);--side-line:var(--line);--side-tag:var(--panel);--side-hover:var(--accent-soft)}}
+:root[data-skin="auto"][data-theme="dark"],:root[data-skin="yoru"]{color-scheme:dark;--bg:#141922;--side:#1B2230;--panel:#10141B;--ink:#E6E2D6;--sub:#9AA0AC;--line:#2E3746;--accent:#C9A45C;--accent-soft:#262E3D;--sel:#283246;--warn:#CF8597;--chip:#10141B;--on-accent:#141922;--s-idea:#8E95A2;--s-draft:#D8A64A;--s-kari:#7FA3D6;--s-done:#7DB38F;--s-pause:#CF8597;--side-ink:var(--ink);--side-sub:var(--sub);--side-line:var(--line);--side-tag:var(--panel);--side-hover:var(--accent-soft)}
+:root[data-skin="kinari"]{color-scheme:light;--bg:#EFE9DD;--side:#E5DDCC;--panel:#FAF6EE;--ink:#2A241C;--sub:#6E6455;--line:#D3C8B2;--accent:#B5452F;--accent-soft:#F0DED2;--sel:#EBD8C6;--warn:#A23E2A;--chip:#FAF6EE;--on-accent:#FAF6EE;--s-idea:#8A8172;--s-draft:#B9862A;--s-kari:#3E5C76;--s-done:#55784B;--s-pause:#8A4E62;--side-ink:var(--ink);--side-sub:var(--sub);--side-line:var(--line);--side-tag:var(--panel);--side-hover:var(--accent-soft)}
+:root[data-skin="wakatake"]{color-scheme:light;--bg:#EEF1EC;--side:#E1E8DF;--panel:#F9FBF8;--ink:#1F2A22;--sub:#5A6A5E;--line:#C8D3C8;--accent:#2F5D50;--accent-soft:#D7E5DA;--sel:#D2E0D4;--warn:#A0525E;--chip:#F9FBF8;--on-accent:#F9FBF8;--s-idea:#7C857E;--s-draft:#B07D2A;--s-kari:#3F6A8E;--s-done:#5A8A3A;--s-pause:#A0525E;--side-ink:var(--ink);--side-sub:var(--sub);--side-line:var(--line);--side-tag:var(--panel);--side-hover:var(--accent-soft)}
+:root[data-skin="kosho"]{color-scheme:light;--bg:#E9DFCF;--side:#46322A;--panel:#F6EFE3;--ink:#2E2118;--sub:#76604C;--line:#D8C9B2;--accent:#8C4A2F;--accent-soft:#EBDCC8;--sel:#5E463A;--warn:#E8A08C;--chip:#2E2118;--on-accent:#F6EFE3;--side-ink:#F1E6D2;--side-sub:#C2AE93;--side-line:#5E463A;--side-tag:#3A2920;--side-hover:#55403A;--s-idea:#B3A48F;--s-draft:#D6A64C;--s-kari:#8FAED0;--s-done:#9DBB8A;--s-pause:#D08A8A}
+:root[data-skin="yoiyami"]{color-scheme:dark;--bg:#17121A;--side:#1F1822;--panel:#120E14;--ink:#EAE1E6;--sub:#A3949C;--line:#33283A;--accent:#C2414F;--accent-soft:#2A1F2E;--sel:#2E2233;--warn:#E07A86;--chip:#120E14;--on-accent:#F5EEF1;--s-idea:#9A8E96;--s-draft:#D69A4C;--s-kari:#8E9FD8;--s-done:#7DB08E;--s-pause:#A98BC4;--side-ink:var(--ink);--side-sub:var(--sub);--side-line:var(--line);--side-tag:var(--panel);--side-hover:var(--accent-soft)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.side{--ink:var(--side-ink);--sub:var(--side-sub);--line:var(--side-line);--panel:var(--side-tag);--accent-soft:var(--side-hover);color:var(--ink)}
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*,*::before,*::after{box-sizing:inherit;min-width:0}
+html{height:100%}
+body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:var(--ui);font-size:14px}
+button,select,input,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+[hidden]{display:none!important}
+.app{display:grid;grid-template-columns:330px 1fr;height:100%}
+</style>
+</head>
+<body>
+<style>
+.side{background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.side-head{display:flex;align-items:center;gap:6px;padding:14px 14px 10px}
+.side-head h1{font-size:15px;font-weight:700;margin:0;flex:1;letter-spacing:.04em}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:5px 10px;cursor:pointer;font-size:12px;white-space:nowrap;text-decoration:none;display:inline-block}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn.big{font-size:14px;padding:9px 16px}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.search{margin:0 14px 8px;display:flex;gap:6px;align-items:center}
+.search input[type=search]{flex:1;border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:6px 9px;font-size:13px}
+.search label{font-size:11px;color:var(--sub);white-space:nowrap;display:flex;gap:3px;align-items:center}
+.filters{display:flex;gap:5px;flex-wrap:wrap;padding:0 14px 10px}
+.filter{border:1px solid var(--line);background:transparent;border-radius:999px;padding:2px 9px;font-size:11px;cursor:pointer;color:var(--sub)}
+.filter[aria-pressed="true"]{background:var(--ink);color:var(--side);border-color:var(--ink)}
+.tree{flex:1;overflow:auto;padding:4px 6px 20px;border-top:1px solid var(--line)}
+.tree ul{list-style:none;margin:0;padding:0}
+.tree ul ul{margin-left:14px;border-left:1px dashed var(--line);padding-left:4px}
+.row{display:flex;gap:6px;align-items:flex-start;padding:6px 8px;border-radius:6px;cursor:pointer;user-select:none;position:relative}
+.row:hover{background:var(--accent-soft)}
+.row.sel{background:var(--sel)}
+.row.sel::before{content:"";position:absolute;left:0;top:6px;bottom:6px;width:3px;border-radius:2px;background:var(--accent)}
+.caret{width:14px;flex:none;color:var(--sub);font-size:10px;line-height:20px;text-align:center;transition:transform .15s}
+.open>.row .caret{transform:rotate(90deg)}
+.ico{flex:none;width:16px;height:20px;display:flex;align-items:center}
+.body{min-width:0;flex:1}
+.name{font-size:13.5px;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lvl0>.row .name{font-weight:700;font-size:14px}
+.lvl1>.row .name{font-weight:500}
+.meta{display:flex;gap:4px;flex-wrap:wrap;margin-top:3px;align-items:center}
+.status{white-space:nowrap;font-size:10.5px;font-weight:700;padding:1px 7px 1px 6px;border-radius:3px;color:var(--chip);background:var(--c);line-height:16px}
+.tag{font-size:10.5px;color:var(--sub);border:1px solid var(--line);border-radius:3px;padding:0 5px;line-height:15px;background:var(--panel)}
+.ai{font-size:10.5px;color:var(--chip);background:var(--accent);border-radius:3px;padding:0 6px;line-height:16px;font-weight:700}
+.self{font-size:10.5px;color:var(--accent);border:1.5px solid var(--accent);border-radius:3px;padding:0 5px;line-height:14px;font-weight:700}
+.utag{font-size:10.5px;color:var(--sub);border:1px dashed var(--line);border-radius:3px;padding:0 5px;line-height:15px}
+.kind{font-size:10.5px;color:var(--sub);border:1px solid var(--line);border-radius:3px;padding:0 5px;line-height:15px}
+.kind.plot{color:var(--s-draft);border-color:var(--s-draft)}
+.kind.fin{color:var(--s-done);border-color:var(--s-done)}
+.count{font-size:10.5px;color:var(--sub);margin-left:auto;white-space:nowrap;line-height:20px}
+.folder:not(.open)>ul{display:none}
+.side-foot{border-top:1px solid var(--line);padding:10px 14px;font-size:11px;color:var(--sub);display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.side-foot b{color:var(--ink);font-weight:500}
+.sync{display:flex;gap:6px;width:100%}
+.sync .btn{flex:1;font-size:11.5px}
+.link{background:none;border:0;padding:0;color:var(--sub);text-decoration:underline;cursor:pointer;font-size:11px;margin-left:auto}
+.home-link{margin:0 14px 8px;display:flex;gap:6px}
+.home-link .btn{flex:1;text-align:center}
+</style>
+<div class="app" id="app">
+  <aside class="side" aria-label="作品フォルダ">
+    <div class="side-head">
+      <h1>書庫</h1>
+      <button class="btn" id="importBtn">読み込む</button>
+    </div>
+    <div class="home-link"><button class="btn" data-go="progress">進行管理</button><button class="btn" data-go="home">読み込み方</button></div>
+    <div class="search"><input id="q" type="search" placeholder="作品名・ファイル名・タグで絞り込み"><label><input type="checkbox" id="qBody">本文も</label></div>
+    <div class="filters" id="filters"></div>
+    <nav class="tree" id="tree"></nav>
+    <div class="side-foot" id="foot"></div>
+  </aside>
+  <div class="scrim" id="scrim"></div>
+<style>
+.main{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--panel)}
+.bar{display:flex;align-items:center;gap:8px;padding:10px 20px;border-bottom:1px solid var(--line);min-height:48px}
+.menu-btn{display:none}
+.crumbs{flex:1;min-width:0;font-size:12px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.crumbs span+span::before{content:"／";margin:0 5px;color:var(--line)}
+.seg{display:flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{border:0;background:transparent;padding:5px 10px;font-size:12px;cursor:pointer;color:var(--sub)}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--panel)}
+.view{flex:1;overflow:auto;min-height:0}
+.skin-wrap{position:relative}
+.skin-pop{position:absolute;right:0;top:calc(100% + 6px);z-index:30;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px;width:250px;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.skin-pop[hidden]{display:none}
+.skin{display:flex;align-items:center;gap:10px;width:100%;border:0;background:transparent;padding:7px 8px;border-radius:6px;cursor:pointer;text-align:left;font-size:13px}
+.skin:hover,.skin[aria-checked="true"]{background:var(--accent-soft)}
+.skin[aria-checked="true"]{font-weight:700}
+.skin .strip{display:flex;border-radius:4px;overflow:hidden;border:1px solid var(--line);flex:none}
+.skin .strip i{width:12px;height:20px}
+.skin .lbl{flex:1}
+.doc-head{max-width:760px;margin:0 auto;padding:28px 28px 0}
+.doc-head h2{font-family:var(--text);font-weight:600;font-size:24px;margin:0 0 10px;line-height:1.4;overflow-wrap:anywhere}
+.doc-info{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:12px;color:var(--sub);padding-bottom:12px}
+.doc-info .sep{width:1px;height:12px;background:var(--line);margin:0 4px}
+.credit{padding:12px 0 14px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);display:grid;gap:10px}
+.credit .lab{font-size:11.5px;color:var(--sub);margin-bottom:5px;display:flex;gap:8px;align-items:center}
+.credit .lab small{font-size:10.5px}
+.pick{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.tog{border:1px solid var(--line);background:transparent;border-radius:999px;padding:3px 11px;font-size:12px;cursor:pointer;color:var(--sub)}
+.tog[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:700}
+.tog.selfbtn[aria-pressed="true"]{background:transparent;color:var(--accent);border:2px solid var(--accent);padding:2px 10px}
+.tchip{display:inline-flex;align-items:center;gap:2px;border:1px dashed var(--line);border-radius:999px;padding:2px 4px 2px 10px;font-size:12px}
+.tchip button{border:0;background:transparent;cursor:pointer;color:var(--sub);font-size:13px;line-height:1;padding:0 4px}
+.mini{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:3px 10px;font-size:12px;width:9em}
+.prose{font-family:var(--text);font-size:17px;line-height:2.05;max-width:760px;margin:0 auto;padding:22px 28px 60px;overflow-wrap:anywhere}
+.prose p{margin:0}
+.prose p.blank{height:1em}
+.prose h3,.prose h4,.prose h5{font-family:var(--ui);margin:1.2em 0 .3em;line-height:1.5}
+.prose h3{font-size:19px}.prose h4{font-size:17px}.prose h5{font-size:15px}
+.prose p.li{padding-left:1.2em;text-indent:-1em}
+.prose mark{background:var(--accent-soft);color:inherit}
+.view.tate-mode{display:flex;flex-direction:column;overflow:hidden}
+.view.tate-mode .doc-head{width:100%}
+.view.tate-mode .prose{writing-mode:vertical-rl;flex:1;min-height:0;max-width:none;width:100%;margin:0;padding:28px 40px;overflow-x:auto;line-height:2}
+.pager{display:flex;gap:8px;justify-content:space-between;max-width:760px;margin:0 auto;padding:0 28px 40px}
+.pager .btn{max-width:48%;overflow:hidden;text-overflow:ellipsis}
+.fold{max-width:860px;margin:0 auto;padding:28px}
+.fold h2{font-size:22px;margin:0 0 10px;font-weight:700}
+.fold h3{font-size:12px;font-weight:500;color:var(--sub);margin:22px 0 8px}
+.fold p.note{font-size:13px;line-height:1.8;color:var(--sub);margin:0 0 14px}
+.acts-row{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 18px}
+.kids{border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.kid{display:flex;gap:10px;align-items:center;padding:10px 14px;border-top:1px solid var(--line);cursor:pointer;background:var(--panel)}
+.kid:first-child{border-top:0}
+.kid:hover{background:var(--accent-soft)}
+.kid .n{flex:1;min-width:0}
+.kid .n>div:first-child{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.stats div{background:var(--panel);padding:10px 14px}
+.stats b{display:block;font-size:18px;font-weight:500}
+.stats span{font-size:11px;color:var(--sub)}
+.wset{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:0 0 6px}
+.wset label{display:block;font-size:12px;color:var(--sub);margin-bottom:4px}
+.wset select,.wset input,.notebox{width:100%;border:1px solid var(--line);background:var(--bg);border-radius:6px;padding:7px 9px;font-size:14px}
+.notebox{min-height:84px;line-height:1.7;resize:vertical;font-size:14px}
+.saved{font-size:11px;color:var(--sub);height:16px}
+</style>
+  <main class="main">
+    <div class="bar">
+      <button class="btn menu-btn" id="menu">フォルダ</button>
+      <div class="crumbs" id="crumbs"></div>
+      <div class="skin-wrap"><button class="btn" id="skinBtn" aria-haspopup="true" aria-expanded="false">配色</button>
+        <div class="skin-pop" id="skinPop" role="menu" hidden></div></div>
+      <div class="seg" id="seg" hidden>
+        <button data-m="yoko" aria-pressed="true">横書き</button>
+        <button data-m="tate" aria-pressed="false">縦書き</button>
+      </div>
+    </div>
+    <div class="view" id="view"></div>
+  </main>
+</div>
+<style>
+.prog{max-width:980px;margin:0 auto;padding:28px}
+.prog h2{font-family:var(--text);font-size:28px;font-weight:600;margin:0 0 6px;line-height:1.3}
+.prog .lead{color:var(--sub);font-size:13px;line-height:1.8;margin:0 0 18px}
+.tiers{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 16px}
+.tier-h{display:flex;align-items:baseline;gap:10px;margin:26px 0 8px;border-bottom:2px solid var(--ink);padding-bottom:6px}
+.tier-h b{font-size:16px}
+.tier-h span{font-size:12px;color:var(--sub)}
+.pt{width:100%;border-collapse:collapse;font-size:13.5px}
+.pt th{font-size:11px;color:var(--sub);font-weight:500;text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}
+.pt td{padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.65}
+.pt tr.w{cursor:pointer}
+.pt tr.w:hover td{background:var(--accent-soft)}
+.pt .t{font-weight:700;font-size:14px}
+.pt .s{font-size:11px;color:var(--sub)}
+.pt .d{white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--sub);font-size:12px}
+.pt .nt{color:var(--ink)}
+.welcome{max-width:600px;margin:0 auto;padding:44px 28px}
+.welcome h2{font-family:var(--text);font-size:24px;font-weight:600;margin:0 0 12px}
+.welcome p,.welcome li{line-height:1.9;color:var(--sub)}
+.welcome ol{padding-left:1.4em;margin:0 0 20px}
+.welcome code{background:var(--bg);padding:1px 5px;border-radius:4px;font-size:12px}
+.empty{padding:40px 28px;text-align:center;color:var(--sub);line-height:1.8}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--panel);padding:10px 16px;border-radius:8px;font-size:13px;line-height:1.6;max-width:min(520px,90vw);z-index:50;display:none}
+.toast.show{display:block}
+.progress{height:4px;background:var(--line);border-radius:2px;overflow:hidden;margin:12px 0}
+.progress i{display:block;height:100%;background:var(--accent);width:0}
+.scrim{display:none}
+@media (max-width:760px){
+  .app{grid-template-columns:1fr}
+  .side{position:fixed;inset:0 auto 0 0;width:min(340px,90vw);z-index:20;transform:translateX(-100%);transition:transform .2s;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+  .app.drawer .side{transform:none}
+  .app.drawer .scrim{display:block;position:fixed;inset:0;background:rgba(20,24,32,.35);z-index:10}
+  .menu-btn{display:inline-block}
+  .bar{padding:8px 12px}
+  .doc-head,.prose,.fold,.prog,.pager{padding-left:16px;padding-right:16px}
+  .doc-head h2{font-size:20px}
+  .prose{font-size:16px}
+  .pt thead{display:none}
+  .pt tr{display:grid;grid-template-columns:1fr auto;border-bottom:1px solid var(--line);padding:8px 0}
+  .pt td{border:0;padding:2px 4px}
+  .pt td.nt{grid-column:1/-1}
+}
+</style>
+<input type="file" id="file" accept=".zip" hidden>
+<input type="file" id="dir" webkitdirectory multiple hidden>
+<input type="file" id="settingsFile" accept=".json,application/json" hidden>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+{
+/* ========== 定数 ========== */
+const REPO="https://github.com/ntaki-cmd/sanoya-novels";
+const STATUS={
+  idea:{label:"企画中",c:"--s-idea"}, draft:{label:"執筆中",c:"--s-draft"},
+  pause:{label:"休止中",c:"--s-pause"}, kari:{label:"仮完結",c:"--s-kari"}, done:{label:"完結",c:"--s-done"}
+};
+const CSV_ST={"企画中":"idea","執筆中":"draft","仮完結":"kari","完結":"done","休止中":"pause"};
+const TIERS={P:{label:"優先して進める",desc:"指定した作品"},A:{label:"いま進行中",desc:"12月に動いている作品"},B:{label:"続きを書きかけ",desc:"11月に手を入れた作品・区切り待ち"},C:{label:"止まっている",desc:"取り込み以降は動きのない未完作品"},"":{label:"区切り済み",desc:"完結・仮完結"}};
+const DEFAULT_AI=["Claude","ChatGPT","Gemini","Grok","NovelAI","Muse"];
+const SERIES_DIRS=["やさしい終末のつくりかた","目玉としっぽ","聖杭","単独作品"];
+/* 2026-12-10 時点の進行状況（リポジトリの履歴から作成）。ページ上で書き換えた内容が優先されます */
+const SNAP={"やさしい終末のつくりかた/やさしい終末のつくりかた": {"status": "draft", "tier": "P", "note": "8番目編を執筆。500年後編は一区切り", "upd": "2026-11-18", "genre": "ポストアポカリプス／御伽噺風ファンタジー・コメディ", "synopsis": "一度終わった世界で、不定形の少女エクスエクスと人間のノアたちが旅をし、北の村に辿り着く（S1）。", "pin": 2}, "やさしい終末のつくりかた/夕闇とニア": {"status": "kari", "tier": "", "note": "自作一覧メモで「南の楽園編」☆。7話が（おしまい）、以降は番外編。", "upd": "2026-11-02", "genre": "終末世界の御伽噺／ロマンス", "synopsis": "かつて名前をつけた少女ニアを救えなかったやさぐれ男・夕闇は、終末世界で彼女とそっくりな少女と出会い保護する。"}, "やさしい終末のつくりかた/灰枯れ町の子供たち": {"status": "kari", "tier": "", "note": "全4話構成（全体プロット案で4話を締めとして設計、4話執筆の指示ノートあり）。後の「悪魔編:ギオンと子供たち」に「第4話終了時点」の子供たちの設定まとめがあり、4話まで書き終えたと判断。ただし本文はSimplenoteに保存されておらず、AIチャット履歴側にあると思われる（Simplenoteにはプロット・設定のみ）。", "upd": "2026-11-02", "genre": "ジュブナイル・ダークファンタジー（西部劇風）", "synopsis": "世界の北の西の果て、死んだ東街道の先にある灰枯れの町。"}, "やさしい終末のつくりかた/白夜と夜明": {"status": "kari", "tier": "", "note": "自作一覧メモで「南の楽園編（白夜と夜明編・白夜編・白夜編IF）」☆。本編3話＋白夜編・IF。", "upd": "2026-11-02", "genre": "ダークファンタジー／寓話", "synopsis": "恋人を失った旅人・白夜は、恋人のクローンの少女・夜明を地下施設で目覚めさせ連れ歩くが、別個の人間である夜明との齟齬が悲劇を生む寓話。"}, "やさしい終末のつくりかた/白夜と白凪": {"status": "kari", "tier": "", "note": "自作一覧メモで「白夜編IF／白夜と白凪編」☆。9月にも4-2話などが追加。白草編は「5番目編に合流」とのメモあり。", "upd": "2026-11-22", "genre": "ダークファンタジー／執着もの", "synopsis": "白夜の弟・白凪は、姉そっくりの器に白夜の記憶を移して「白花」と名付け、妻として支配する。"}, "元魔王令嬢は静かに暮らしたい": {"status": "idea", "tier": "B", "note": "全12話前後の構成と第1・2話プロットまで（ChatGPTで制作）。本文は未着手", "upd": "2026-11-22", "genre": "", "synopsis": ""}, "単独作品/いろはと小町": {"status": "draft", "tier": "C", "note": "5話（不定形の軍人2）まで。", "upd": "2026-11-02", "genre": "学園怪異アクション・コメディ", "synopsis": "怪力ギャルの鬼塚いろはと、八卦盤で運を操る男の娘・米里小町が、学校の怪談や怪異事件を解決する。"}, "単独作品/イリスとラズワルド（仮題）": {"status": "draft", "tier": "A", "note": "全7話想定（第0話＋1〜6話）のうち第3話まで。次は第4話（4・5話プロットに刺客の場面を反映済み）", "upd": "2026-12-06", "genre": "", "synopsis": ""}, "単独作品/オーウェンと奇妙な女（仮題）": {"status": "draft", "tier": "C", "note": "「気分転換に外にタバコを吸いに出たオーウェンが、奇妙な女と会うシーンを書いて。」という一場面の執筆指示1行のみ（本文なし）。タイトル行がないため仮題。作者の判断で独立作品として登録（2026-10-28）。", "upd": "2026-11-02", "genre": "未定（一場面の指示のみ）", "synopsis": "気分転換に外へタバコを吸いに出たオーウェンが、奇妙な女と出会う場面（一場面の指示のみ）。"}, "単独作品/ネットロア連作（仮題）": {"status": "idea", "tier": "A", "note": "企画中。怪異は案B（「はーい」と返事をするもの）＋案D（存在しないバス停）の方向。第1話は未着手", "upd": "2026-12-02", "genre": "ホラー（モキュメンタリー連作・群像劇）", "synopsis": "ネットロアや掲示板の怪談など1話ごとに別の形式で書き、読み進めると全部同じ怪異の話だとわかる連作ホラー。"}, "単独作品/執着検証シリーズ": {"status": "kari", "tier": "", "note": "自作一覧メモで☆。「勇者と魔法使い」（魔道士と本当の勇者）を含む。", "upd": "2026-11-02", "genre": "ダークファンタジー／執着もの（AI検証）", "synopsis": "AIが「怖すぎる」と思える執着描写を書けるかを検証する連作。"}, "単独作品/常世と日和": {"status": "draft", "tier": "C", "note": "タイトルとコンセプトのみ（本文なし）。", "upd": "2026-11-02", "genre": "吸血鬼コメディ", "synopsis": "長く生きている吸血鬼の男が、騒がしい人間の子供の相棒と旅をする話（構想段階）。"}, "単独作品/廃園の戦乙女": {"status": "draft", "tier": "C", "note": "ゲーム用ストーリーのメモとプロローグのみ。", "upd": "2026-11-02", "genre": "ゲームシナリオ用ファンタジー", "synopsis": "自作ゲーム用のストーリーを物語化したもの。"}, "単独作品/悪魔のお嬢様と竜の執事": {"status": "draft", "tier": "C", "note": "自作一覧メモで☆なし。9・10話に締めくくり風の回あり。", "upd": "2026-11-02", "genre": "SF御伽噺／ドタバタコメディ", "synopsis": "高次元の悪魔のお嬢様ディーナと、竜の執事レナが、SFっぽい世界のいろいろな星を巡る。"}, "単独作品/戦国シノビ": {"status": "draft", "tier": "C", "note": "自作一覧メモではTRPG実験の一つ。4話・幕間と5話の骨格まで。", "upd": "2026-11-02", "genre": "忍者アクション・コメディ", "synopsis": "忍者が妖魔と戦う世界。"}, "単独作品/探偵と助手": {"status": "draft", "tier": "C", "note": "人物設定と1話の導入メモのみ。", "upd": "2026-11-02", "genre": "昭和初期オカルトミステリー", "synopsis": "架空の昭和初期。"}, "単独作品/澪と黒槐様": {"status": "kari", "tier": "", "note": "仮完結。第4話は三人称改稿版を採用予定（一人称版は小説置き場に残す）", "upd": "2026-12-05", "genre": "", "synopsis": ""}, "単独作品/物語を追う冒険者": {"status": "draft", "tier": "C", "note": "ドラゴン退治編（15話）まで。自作一覧メモで☆なし。", "upd": "2026-11-02", "genre": "ファンタジー・コメディ", "synopsis": "手芸オタクの戦士、字書きのドワーフ、絵描きの魔王、悪の魔法使いなど、インドア趣味の冒険者たちが物語や本を愛するあまりオタ活しながら冒険する。"}, "単独作品/王女殺し": {"status": "kari", "tier": "", "note": "13話が「最終話」、自作一覧メモで☆（王女殺し・前日譚）。14話以降は番外編・後日談。", "upd": "2026-11-02", "genre": "ダークファンタジー／モンスターホラー（ブラックユーモア）", "synopsis": "成人向け同人作家の白瀬は、自作の「エルフの王国が魔物に蹂躙される」世界のモブエルフ・シラセとして転生してしまい、想像と違うグロテスクホラーな現実に絶叫する。"}, "単独作品/異世界屋顛末": {"status": "kari", "tier": "B", "note": "仮完結。R1「恋愛脳の創造神」初稿を追加（11/09）。第36・37話はプロットのみ", "upd": "2026-11-09", "genre": "異世界ファンタジー・ブラックコメディ（一話完結型）", "synopsis": "三つ目の怪物が営む異界の店「異世界屋」に、元農民の番頭見習い・天吉が奉公する。"}, "単独作品/短編実験用": {"status": "draft", "tier": "C", "note": "タイトル行「短編実験用」と、書き出しの指示文（「プロットに沿って描写やキャラクターの会話を」）のみ。プロット本体は未記入。作者の判断で独立作品として登録（2026-10-28）。", "upd": "2026-11-02", "genre": "未定（短編の実験用メモ）", "synopsis": "短編を試すための実験用メモ。"}, "単独作品/砂と残骸の世界": {"status": "draft", "tier": "C", "note": "プロローグとカヤ編1のみ。", "upd": "2026-11-02", "genre": "SFポストアポカリプス", "synopsis": "高次元の悪魔と竜の戦いで並列世界が砕け、人造の神の残骸が降り注いだ砂漠の世界。"}, "単独作品/神様と神隠し": {"status": "draft", "tier": "C", "note": "自作一覧メモで「ここで中断してもOK」とあり（✓）。2-3話（久世）まで。", "upd": "2026-11-06", "genre": "現代伝奇／BLラブコメ", "synopsis": "大学生の水城湊は、子供の頃に嫁入りの約束をした荒神・暮羽に十三年ぶりに神隠しされ、神域で暮らすことに。"}, "単独作品/竜と博士": {"status": "draft", "tier": "C", "note": "設定と1-2話（改稿前）。10月23日作成の最新作。", "upd": "2026-11-02", "genre": "ラブコメ短編", "synopsis": "次元の狭間から落ちてきた竜の女の子と、彼女を助けた変わり者の竜研究家「博士」の日常ラブコメ。"}, "単独作品/竜と姫（仮題）": {"status": "kari", "tier": "", "note": "仮完結（第10話まで）", "upd": "2026-12-09", "genre": "", "synopsis": ""}, "単独作品/竜追いの娘": {"status": "draft", "tier": "P", "note": "本文を調整し再開する", "upd": "2026-11-02", "genre": "乙女ゲーム風ファンタジー冒険", "synopsis": "いなくなった竜と母親を探す少女・竜追いが、古書漁り・半竜・白・黒の仲間と帝国を旅する。", "pin": 3}, "単独作品/篠崎と女神": {"status": "kari", "tier": "", "note": "作者の確認により仮完結（2026年11月3日）。自作一覧メモでは「AIエンジンごとに同じプロットを投げる実験」。設定と2話プロット。", "upd": "2026-11-03", "genre": "異世界ブラックコメディ（AI比較実験）", "synopsis": "信仰できる存在を求めていた異世界転生の女神シンカーが、呼び出した殺人鬼・篠崎に敗れ、彼を「神」として崇める厄介な女神になる。"}, "単独作品/辺境警備": {"status": "draft", "tier": "C", "note": "本編1〜5話＋番外編多数（ノクティス・ルキアス中心）。自作一覧メモで☆なし（本編・ブラックタイド編）。", "upd": "2026-11-02", "genre": "ファンタジー・コメディ", "synopsis": "問題児の王族・貴族たちが辺境ハテノ原の砦に追放され、辺境の魔導師オルフェウスの胃がキリキリする日々が始まる。"}, "単独作品/追放悪役令嬢は令嬢をやめて英雄を目指します": {"status": "draft", "tier": "C", "note": "設定と全体の流れ、1話構想まで。", "upd": "2026-11-02", "genre": "なろう系令嬢追放ファンタジー・コメディ", "synopsis": "第二王子に婚約破棄・追放された長身の公爵令嬢ベルン（ベルナディア）は、男の冒険者に見えるまま、家出したハイエルフの姫ファラリーと旅をし英雄を目指す。"}, "単独作品/餅つき機と天使": {"status": "draft", "tier": "C", "note": "1話本文と2話プロット。", "upd": "2026-11-02", "genre": "SF御伽噺コメディ", "synopsis": "次元の狭間で眠る竜（天使）のもとに、捨てられた餅つき機が流れ着いて起動。"}, "単独作品/黒鋼と星詠み": {"status": "draft", "tier": "C", "note": "自作一覧メモで【書きかけ】。2.5話・3.5話あたりまで。", "upd": "2026-11-02", "genre": "ファンタジー／TSFラブコメ", "synopsis": "遺跡の事故で女性の身体になってしまった騎士団長・黒鋼（黒百合）と、彼を研究対象として溺愛する天然学者の魔導士・星詠みの同居生活コメディ。"}, "灰梟の塔の魔法使い": {"status": "kari", "tier": "", "note": "仮完結（第8話・第8.5話系まで）", "upd": "2026-12-06", "genre": "", "synopsis": ""}, "目玉としっぽ/ウィリアムズ": {"status": "draft", "tier": "C", "note": "プロット中心（1〜6）。自作一覧メモで☆なし。", "upd": "2026-11-02", "genre": "化け物退治コメディ", "synopsis": "吸血鬼がギャングをやっている港町に、狩人の女子中学生ガブリエル・ウィリアムズと関西弁の笹垣が化け物退治にやってくる。"}, "目玉としっぽ/目玉としっぽ": {"status": "kari", "tier": "B", "note": "本編は仮完結。「煙と火花」の話2.5まで追加中（11/23）。古い未完：異能対策班", "upd": "2026-11-23", "genre": "近未来ノワール／異能力・ギャングもの", "synopsis": "ギャングが支配する港町で、髪を操る異能を持つ孤児コーダは幹部「手足」に拾われ組織の道具として育つ。"}, "目玉としっぽ/目玉としっぽ／瞼と手足IF": {"status": "draft", "tier": "C", "note": "自作一覧メモの「並行世界編」に相当すると推定（☆なし）。IF15プロットと「瞼と手足の合間の話」まで。", "upd": "2026-11-02", "genre": "異能力コメディ（並行世界IF）", "synopsis": "並行世界の瞼は、認識阻害の能力を持つ陰キャの少年。"}, "目玉としっぽ/赤渇と辰": {"status": "kari", "tier": "B", "note": "本編はエピローグまで仮完結。回想シリーズを追加中（回想11まで、11/25）", "upd": "2026-11-25", "genre": "吸血鬼コメディ／バディ（第1部）", "synopsis": "アホで雑魚の若い吸血鬼・赤渇は、瀕死の吸血鬼狩人・鉤守辰を眷属にして「最強の手下を得た」と喜ぶが、主従はすぐに逆転してしまう。"}, "目玉としっぽ/赤渇と辰2": {"status": "draft", "tier": "C", "note": "9月15日以降の「赤渇と辰2-○」ノートを第2部として分離（第1部の2話とは別物）。", "upd": "2026-11-02", "genre": "ダーク伝奇／吸血鬼", "synopsis": "鉤守辰の過去編。"}, "目玉としっぽ/頸脈と橈骨": {"status": "kari", "tier": "", "note": "自作一覧メモで「吸血鬼編」は☆。21・22話がエピローグ。S2（S2-1〜S2-9）や断章も8〜9月に追加されているため、S2の区切りは要確認。", "upd": "2026-11-02", "genre": "吸血鬼バディ／コメディ＆アクション", "synopsis": "古い吸血鬼の少年・頸脈は、戦いに巻き込まれて死にかけた青年を気まぐれで眷属にする。"}, "目玉としっぽ/頸脈と泉": {"status": "done", "tier": "", "note": "作者の確認により完結（2026年11月3日）。全3話で、現代の橈骨と合流する場面までを描く。", "upd": "2026-11-03", "genre": "吸血鬼・時代もの（戦中〜現代）", "synopsis": "太平洋戦争中、焼け跡で死にかけた幼児・泉を吸血鬼の少年・頸脈が眷属にする。"}, "聖杭/終末の聖杭と夜の契約": {"status": "draft", "tier": "P", "note": "設定をまとめる。本編を進める。", "upd": "2026-11-02", "genre": "ダークファンタジー／TSF・ロードムービー", "synopsis": "黒い天体「蝕月」と黒灰に侵される世界で、討魔騎士ヴァルドは犯罪者の魔導士ルキアと組んで古代装置「聖杭」を起動して回るが、その起動条件「生命共鳴」によって女性の身体に変わってしまう。", "pin": 1}, "聖杭/聖杭 教皇と器": {"status": "draft", "tier": "C", "note": "プロトタイプ1本と人物設定メモのみ。", "upd": "2026-11-02", "genre": "ダークファンタジー／TSF", "synopsis": "引きこもりだった名家出身の青年ユリウスが聖杭の器として女性化し、彼に執着する少年エリオとともに聖杭を巡る話のプロトタイプ。"}, "聖杭/聖杭 村人と勇者": {"status": "kari", "tier": "", "note": "自作一覧メモで「村人と勇者編」☆。10月も13話・エピローグ番外のプロットが追加されている。", "upd": "2026-11-02", "genre": "ダークファンタジー／TSF・バディコメディ", "synopsis": "辺境の村人ニルは聖杭の「器」の適性を見出され、勇者アルディスとともに聖杭を起動して回る旅に出るが、第一の聖杭で女性の身体に変わってしまう。"}, "聖杭/聖杭世界 ノエル＆フィン編": {"status": "idea", "tier": "A", "note": "人物設定を確定中（12/10 年齢・外見を確定）。EP0プロットのみで本文は未着手", "upd": "2026-12-10", "genre": "冒険コメディ／バディ", "synopsis": "『村人A、勇者の器に選ばれる』の1〜2年後。"}, "黒檀と夜花": {"status": "kari", "tier": "", "note": "仮完結（第11話まで）。続きの案は「今後のプロット案」の案1〜5", "upd": "2026-12-07", "genre": "", "synopsis": ""}};
+const LS="novelshelf:gh:v1",LSK="novelshelf:skin";
+
+let S={work:{},meta:{},aiList:[]};
+let FILES={};       // path -> {path,text}
+let LOADED=null;    // {at,count,source}
+const ui={sel:"progress",open:new Set(),filter:null,q:"",qBody:false,mode:"yoko"};
+
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const norm=s=>(s||"").normalize("NFKC").toLowerCase();
+const fmt=n=>n>=10000?(n/10000).toFixed(1)+"万字":n.toLocaleString()+"字";
+const fmtP=p=>(hasText(p)?"":"約")+fmt(charsOf(p));
+let toastT;function toast(m,ms=3500){const t=$("#toast");t.textContent=m;t.classList.add("show");clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove("show"),ms)}
+
+/* ========== 保存（整理情報は localStorage、本文は IndexedDB） ========== */
+function load(){
+  try{const a=localStorage.getItem(LS);if(a)S=JSON.parse(a)}catch(e){}
+  S.work=S.work||{};S.meta=S.meta||{};
+  if(!Array.isArray(S.aiList)||!S.aiList.length)S.aiList=[...DEFAULT_AI];
+}
+function save(){try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){toast("整理情報を保存できませんでした。")}}
+const db=(()=>{let p=null;
+  const open=()=>p||(p=new Promise(res=>{try{const r=indexedDB.open("novelshelf-gh",1);r.onupgradeneeded=()=>r.result.createObjectStore("kv");r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)}catch(e){res(null)}}));
+  return{
+    async get(k){const d=await open();if(!d)return;return new Promise(res=>{try{const q=d.transaction("kv").objectStore("kv").get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>res()}catch(e){res()}})},
+    async set(k,v){const d=await open();if(!d)return false;return new Promise(res=>{try{const t=d.transaction("kv","readwrite");t.objectStore("kv").put(v,k);t.oncomplete=()=>res(true);t.onerror=()=>res(false)}catch(e){res(false)}})}
+  }})();
+
+/* ========== 木の組み立て ========== */
+const TEXT_EXT=/\.(md|txt)$/i;
+function skip(p){return /(^|\/)\.|_Wikipedia風記事\/_生成物\//.test(p)}
+function workOf(path){
+  const seg=path.split("/");
+  if(seg.length<2)return null;
+  if(seg[0].startsWith("_"))return "_資料/"+seg[0];
+  if(SERIES_DIRS.includes(seg[0]))return seg.length>2?seg[0]+"/"+seg[1]:null;
+  return seg[0];
+}
+function seriesOf(w){
+  if(w.startsWith("_資料/"))return "資料";
+  const s=w.split("/")[0];
+  return SERIES_DIRS.includes(s)?s:"単独作品";
+}
+const workTitle=w=>w.split("/").pop();
+function naturalKey(s){return s.normalize("NFKC").replace(/\d+(\.\d+)?/g,m=>{const [a,b]=m.split(".");return a.padStart(6,"0")+(b?"."+b:"")})}
+function chapterOf(name){
+  const i=name.indexOf("_");if(i<1)return null;
+  const head=name.slice(0,i);
+  if(/^(第|\(番号なし\)|20\d\d-)/.test(head))return null;
+  return head;
+}
+let T={};  // series -> {name, works: Map(work -> node)}
+let WORKS={};  // work -> node {id, path, title, series, root:{dirs:Map, docs:[]}, files:[]}
+function build(){
+  ALL_STATS=null;T={};WORKS={};
+  const ensureDir=(node,name)=>{if(!node.dirs.has(name))node.dirs.set(name,{name,dirs:new Map(),docs:[]});return node.dirs.get(name)};
+  Object.keys(FILES).sort((a,b)=>naturalKey(a).localeCompare(naturalKey(b),"ja")).forEach(p=>{
+    const w=workOf(p);if(!w)return;
+    if(!WORKS[w]){WORKS[w]={id:"w:"+w,path:w,title:workTitle(w),series:seriesOf(w),root:{dirs:new Map(),docs:[]},files:[]}}
+    const W=WORKS[w];W.files.push(p);
+    const base=w.startsWith("_資料/")?w.slice(4):w;
+    const rel=p.slice(base.length+1).split("/");
+    let node=W.root;
+    rel.slice(0,-1).forEach(d=>node=ensureDir(node,d));
+    const fname=rel[rel.length-1];
+    if(rel.length===1){const ch=chapterOf(fname.replace(TEXT_EXT,""));const grp=W.files.length&&ch;if(grp)node=ensureDir(node,"〔"+ch+"〕")}
+    node.docs.push(p);
+  });
+  // 1件しかない章グループは戻す
+  Object.values(WORKS).forEach(W=>{for(const [k,d] of [...W.root.dirs]){if(k.startsWith("〔")&&d.docs.length<2&&!d.dirs.size){W.root.docs.push(...d.docs);W.root.dirs.delete(k)}}});
+  Object.values(WORKS).forEach(W=>{(T[W.series]=T[W.series]||[]).push(W)});
+  // index.csv から状態を拾う
+  CSVST={};const idx=FILES["index.csv"];
+  if(idx)parseCSV(idx.text).forEach(r=>{const f=(r["フォルダ"]||"").replace(/\/$/,"");if(f)CSVST[f]={status:CSV_ST[r["状態"]],memo:r["状態メモ"],genre:r["ジャンル"],syn:r["あらすじ(短)"]}});
+}
+let CSVST={};
+function parseCSV(text){
+  text=text.replace(/^﻿/,"");const rows=[];let row=[],cell="",q=false;
+  for(let i=0;i<text.length;i++){const c=text[i];
+    if(q){if(c==='"'){if(text[i+1]==='"'){cell+='"';i++}else q=false}else cell+=c}
+    else if(c==='"')q=true;else if(c===","){row.push(cell);cell=""}else if(c==="\n"){row.push(cell);rows.push(row);row=[];cell=""}else if(c!=="\r")cell+=c}
+  if(cell||row.length){row.push(cell);rows.push(row)}
+  const h=rows.shift()||[];return rows.filter(r=>r.length>1).map(r=>Object.fromEntries(h.map((k,i)=>[k.trim(),r[i]||""])));
+}
+/* 作品の情報：ページで書き換えたもの → スナップショット → index.csv の順 */
+function winfo(w){
+  const u=S.work[w]||{},s=SNAP[w]||{},c=CSVST[w]||{};
+  return{status:u.status||s.status||c.status||"draft",tier:u.tier??s.tier??"",note:u.note??s.note??c.memo??"",tags:u.tags||[],
+    upd:s.upd||"",genre:s.genre||c.genre||"",syn:s.synopsis||c.syn||"",edited:!!(u.note!=null||u.status||u.tier!=null)};
+}
+function setW(w,patch){S.work[w]=Object.assign({},S.work[w],patch);save()}
+function autoTier(w){const i=winfo(w);return S.work[w]&&S.work[w].tier!=null?i.tier:(SNAP[w]?i.tier:(["done","kari"].includes(i.status)?"":"C"))}
+
+/* ========== ファイルの情報 ========== */
+const fileName=p=>p.split("/").pop().replace(TEXT_EXT,"");
+const textOf=p=>(FILES[p]?.text||"");
+const hasText=p=>FILES[p]&&FILES[p].text!=null;
+const charsOf=p=>hasText(p)?textOf(p).replace(/\s|^#+/gm,"").length:Math.round((FILES[p]?.size||0)/3.2);
+function kindOf(p){const n=fileName(p);
+  if(/プロット|構成案|展開案/.test(n))return["plot","プロット"];
+  if(/完成稿/.test(n))return["fin","完成稿"];
+  if(/初稿/.test(n))return["","初稿"];
+  if(/設定|メモ|資料|README|作品情報|引き継ぎ/.test(n)||/_設定・メモ\//.test(p))return["","設定"];
+  return null;}
+function autoAI(p){const m=fileName(p).match(/[（(](Claude|ChatGPT|Gemini|Grok|NovelAI|Muse)[)）]/i);return m?[m[1]]:[]}
+const metaOf=p=>{const m=S.meta[p];const a=autoAI(p);return m?{ai:m.ai,self:m.self,tags:m.tags}:{ai:a,self:false,tags:[]}};
+function setMeta(p,m){m.ai=[...new Set(m.ai)];m.tags=[...new Set(m.tags)];S.meta[p]=m;save()}
+let ALL_STATS=null;
+function workChars(W){return W.files.reduce((a,p)=>a+charsOf(p),0)}
+
+/* ========== 描画：左の木 ========== */
+const statusChip=s=>STATUS[s]?`<span class="status" style="--c:var(${STATUS[s].c})">${STATUS[s].label}</span>`:"";
+const kindChip=p=>{const k=kindOf(p);return k?`<span class="kind ${k[0]}">${k[1]}</span>`:""};
+const metaChips=p=>{const m=metaOf(p);return (m.self?`<span class="self">自力</span>`:"")+m.ai.map(a=>`<span class="ai">${esc(a)}</span>`).join("")+m.tags.map(t=>`<span class="utag">${esc(t)}</span>`).join("")};
+const folderIcon=`<svg width="16" height="14" viewBox="0 0 16 14" fill="none" stroke="currentColor" stroke-width="1.3" style="color:var(--sub)"><path d="M1 3.2c0-.7.5-1.2 1.2-1.2h3.6l1.6 1.6h6.4c.7 0 1.2.5 1.2 1.2v7.2c0 .7-.5 1.2-1.2 1.2H2.2C1.5 13.2 1 12.7 1 12z"/></svg>`;
+const folderOpen=`<svg width="16" height="14" viewBox="0 0 16 14" fill="none" stroke="currentColor" stroke-width="1.3" style="color:var(--accent)"><path d="M1 12V3.2c0-.7.5-1.2 1.2-1.2h3.6l1.6 1.6h5.6c.7 0 1.2.5 1.2 1.2v1.4"/><path d="M1 12l2-5.4h12L13 12.8H1.6"/></svg>`;
+const docIcon=`<svg width="13" height="15" viewBox="0 0 13 15" fill="none" stroke="currentColor" stroke-width="1.2" style="color:var(--sub)"><path d="M1.5 1h7l3 3v10h-10z"/><path d="M4 7h5M4 9.5h5M4 12h3"/></svg>`;
+
+function docHit(p){
+  const q=norm(ui.q);if(!q)return true;const m=metaOf(p);
+  if([fileName(p),...m.ai,...m.tags,(kindOf(p)||[])[1]||""].some(x=>norm(x).includes(q)))return true;
+  return ui.qBody&&norm(textOf(p)).includes(q);
+}
+function workHit(W){
+  const i=winfo(W.path);
+  if(ui.filter&&i.status!==ui.filter)return false;
+  const q=norm(ui.q);if(!q)return true;
+  return [W.title,...i.tags,i.genre].some(x=>norm(x).includes(q))||W.files.some(docHit);
+}
+function docLi(p,lvl){
+  const id="d:"+p;
+  return `<li class="doc lvl${lvl}"><div class="row${ui.sel===id?" sel":""}" data-id="${esc(id)}" tabindex="0">
+    <span class="caret"></span><span class="ico">${docIcon}</span>
+    <div class="body"><div class="name">${esc(fileName(p))}</div><div class="meta">${kindChip(p)}${metaChips(p)}</div></div>
+    <span class="count">${fmtP(p)}</span></div></li>`;
+}
+function dirLi(W,node,key,lvl,forceOpen,showAll){
+  const id="f:"+W.path+"|"+key;const open=ui.open.has(id)||forceOpen;
+  const inner=dirInner(W,node,key,lvl+1,forceOpen,showAll);if(!inner)return "";
+  return `<li class="folder lvl${lvl}${open?" open":""}"><div class="row" data-id="${esc(id)}" tabindex="0" aria-expanded="${open}">
+    <span class="caret">▶</span><span class="ico">${open?folderOpen:folderIcon}</span>
+    <div class="body"><div class="name">${esc(node.name)}</div></div><span class="count">${countDocs(node)}</span></div><ul>${inner}</ul></li>`;
+}
+const countDocs=n=>n.docs.length+[...n.dirs.values()].reduce((a,d)=>a+countDocs(d),0);
+function dirInner(W,node,key,lvl,forceOpen,showAll){
+  const dirs=[...node.dirs.entries()].sort((a,b)=>(a[0].startsWith("_")-b[0].startsWith("_"))||naturalKey(a[0]).localeCompare(naturalKey(b[0]),"ja"));
+  return dirs.map(([k,d])=>dirLi(W,d,key+"/"+k,lvl,forceOpen,showAll)).join("")+node.docs.filter(p=>showAll||docHit(p)).map(p=>docLi(p,lvl)).join("");
+}
+function workLi(W){
+  if(!workHit(W))return "";
+  const q=norm(ui.q),i=winfo(W.path);
+  const titleHit=!q||[W.title,...i.tags,i.genre].some(x=>norm(x).includes(q));
+  const open=ui.open.has(W.id)||(!!q&&!titleHit);
+  const inner=open?dirInner(W,W.root,"",2,!!q&&!titleHit,titleHit):"";
+  return `<li class="folder lvl1${open?" open":""}"><div class="row${ui.sel===W.id?" sel":""}" data-id="${esc(W.id)}" tabindex="0" aria-expanded="${open}">
+    <span class="caret">▶</span><span class="ico">${open?folderOpen:folderIcon}</span>
+    <div class="body"><div class="name">${esc(W.title)}</div><div class="meta">${W.series==="資料"?"":statusChip(i.status)}${i.tags.map(t=>`<span class="tag">${esc(t)}</span>`).join("")}</div></div>
+    <span class="count">${W.files.length}</span></div>${inner?`<ul>${inner}</ul>`:""}</li>`;
+}
+const SERIES_ORDER=s=>s==="資料"?9:(SERIES_DIRS.indexOf(s)+1||5);
+function renderTree(){
+  const ser=Object.keys(T).sort((a,b)=>SERIES_ORDER(a)-SERIES_ORDER(b));
+  const html=ser.map(s=>{
+    if(ui.filter&&s==="資料")return "";
+    const id="s:"+s,items=T[s].map(workLi).join("");if(!items)return "";
+    const open=!ui.open.has(id+":closed");
+    return `<li class="folder lvl0${open?" open":""}"><div class="row" data-id="${esc(id)}" tabindex="0" aria-expanded="${open}"><span class="caret">▶</span><span class="ico">${open?folderOpen:folderIcon}</span>
+      <div class="body"><div class="name">${esc(s)}</div></div><span class="count">${T[s].length}作品</span></div><ul>${items}</ul></li>`}).join("");
+  $("#tree").innerHTML=html?`<ul>${html}</ul>`:`<div class="empty">${Object.keys(FILES).length?"条件に合う作品はありません。":"まだ読み込んでいません。<br>上の「読み込む」から<br>GitHubのZIPを選んでください。"}</div>`;
+  const works=Object.values(WORKS).filter(W=>W.series!=="資料");
+  const open=works.filter(W=>!["done","kari"].includes(winfo(W.path).status)).length;
+  $("#foot").innerHTML=`<span>作品 <b>${works.length}</b></span><span>未完 <b>${open}</b></span><span>ファイル <b>${Object.keys(FILES).length}</b></span>${LOADED?`<span>読込 <b>${esc(LOADED.at)}</b></span>`:""}
+    ${GH&&GH.token?`<div class="sync"><button class="btn" data-act="fetchAll">${Object.values(FILES).every(f=>f.text!=null)?"本文はすべて取り込み済み":"本文をすべて取り込む（検索・文字数用）"}</button></div>`:""}
+    <div class="sync"><button class="btn" data-act="exportSettings">整理情報を書き出す</button><button class="btn" data-act="importSettings">整理情報を読み込む</button></div>`;
+  $("#filters").innerHTML=Object.entries(STATUS).map(([k,v])=>`<button class="filter" data-filter="${k}" aria-pressed="${ui.filter===k}">${v.label}</button>`).join("");
+}
+
+/* ========== 描画：右側 ========== */
+function crumbs(arr){$("#crumbs").innerHTML=arr.map(x=>`<span>${esc(x)}</span>`).join("")}
+function renderMain(){
+  const v=$("#view");v.className="view";$("#seg").hidden=true;
+  const sel=ui.sel;
+  if(sel==="home"){crumbs(["読み込み方"]);v.innerHTML=welcome();return}
+  if(sel==="progress"){renderProgress();return}
+  if(sel&&sel.startsWith("d:")){const p=sel.slice(2);if(FILES[p]){renderDoc(p);return}}
+  if(sel&&sel.startsWith("w:")){const W=WORKS[sel.slice(2)];if(W){renderWork(W);return}}
+  ui.sel="progress";renderProgress();
+}
+function welcome(){
+  if(GH)return ghWelcome();
+  return `<div class="welcome"><h2>GitHub の小説置き場を読み込む</h2>
+    <p>リポジトリ <code>sanoya-novels</code> をZIPでダウンロードして、ここで読み込みます。シリーズ → 作品 → 章ごとに振り分け、状態は <code>index.csv</code> から拾います。原稿の編集と保存はこれまでどおり GitHub で行い、このページは整理・閲覧・進行管理に使います。</p>
+    <ol><li>GitHub にログインした状態で、下の「最新のZIPを取得」を開く（またはリポジトリの <b>Code → Download ZIP</b>）</li>
+    <li>ダウンロードされた <code>sanoya-novels-main.zip</code> を「ZIPを読み込む」で選ぶ</li>
+    <li>原稿を更新したら、同じ手順で読み込み直す（作品の状態・進行メモ・タグはそのまま残ります）</li></ol>
+    <div class="acts-row"><a class="btn big" href="${REPO}/archive/refs/heads/main.zip">最新のZIPを取得</a><button class="btn primary big" data-act="import">ZIPを読み込む</button><button class="btn big" data-act="importDir">フォルダを選ぶ</button></div>
+    <p style="font-size:13px">ZIPなしで毎回最新を読む版は <a href="https://ntaki-cmd.github.io/novel-viewer/manager.html">GitHub Pages の管理ページ</a> です（AI小説ビューワーと同じトークンを使います）。</p>
+    <p style="font-size:13px">パソコンにリポジトリを置いている場合は「フォルダを選ぶ」でも読み込めます。本文はこのブラウザの中（IndexedDB）にだけ保存されます。</p>
+    <p style="font-size:13px">別の端末で付けた状態・メモ・タグは「整理情報を書き出す／読み込む」で引き継げます。</p>
+    ${LOADED?`<p style="font-size:13px">最後の読み込み：${esc(LOADED.at)}（${LOADED.count}ファイル）</p>`:""}</div>`;
+}
+function renderProgress(){
+  crumbs(["進行管理"]);
+  const list=Object.keys({...SNAP,...Object.fromEntries(Object.values(WORKS).filter(W=>W.series!=="資料").map(W=>[W.path,1]))});
+  const by={P:[],A:[],B:[],C:[],"":[]};
+  list.forEach(w=>{const t=autoTier(w);(by[t]||by[""]).push(w)});
+  const sortW=(a,b)=>((SNAP[a]||{}).pin||99)-((SNAP[b]||{}).pin||99)||(winfo(b).upd||"").localeCompare(winfo(a).upd||"");
+  const row=w=>{const i=winfo(w),W=WORKS[w];
+    return `<tr class="w" data-id="${esc("w:"+w)}" tabindex="0"><td><div class="t">${esc(workTitle(w))}</div><div class="s">${esc(seriesOf(w))}${W?` ・ ${W.files.length}ファイル`:""}</div></td>
+      <td>${statusChip(i.status)}</td><td class="d">${esc(i.upd||"—")}</td><td class="nt">${esc(i.note)||`<span class="s">メモなし</span>`}</td></tr>`};
+  const sec=t=>by[t].length?`<div class="tier-h"><b>${TIERS[t].label}</b><span>${TIERS[t].desc} ・ ${by[t].length}作品</span></div>
+    <table class="pt"><thead><tr><th>作品</th><th>状態</th><th>最終更新</th><th>次の一手・メモ</th></tr></thead><tbody>${by[t].sort(sortW).map(row).join("")}</tbody></table>`:"";
+  $("#view").innerHTML=`<div class="prog"><h2>未完・区切りのない作品</h2>
+    <p class="lead">GitHub の履歴（2026年12月10日時点）から作った一覧です。作品を開くと、状態・区分・メモを書き換えられます。書き換えた内容はこのブラウザに保存され、「整理情報を書き出す」で他の端末へ持っていけます。</p>
+    ${sec("P")}${sec("A")}${sec("B")}${sec("C")}
+    <details style="margin-top:24px"><summary style="cursor:pointer;color:var(--sub);font-size:13px">区切り済みの作品（${by[""].length}）</summary>${sec("")}</details></div>`;
+}
+function renderWork(W){
+  const i=winfo(W.path);crumbs([W.series,W.title]);
+  const docs=W.files;const plots=docs.filter(p=>(kindOf(p)||[])[0]==="plot").length;
+  const recent=[...docs].filter(p=>!/_v\d+\.txt$/.test(p)).slice(-0);
+  $("#view").innerHTML=`<div class="fold">
+    <h2>${esc(W.title)}</h2>
+    <div class="meta" style="margin-bottom:10px">${W.series==="資料"?"":statusChip(i.status)}${i.genre?`<span class="tag">${esc(i.genre)}</span>`:""}${i.tags.map(t=>`<span class="tag">${esc(t)}</span>`).join("")}</div>
+    ${i.syn?`<p class="note">${esc(i.syn)}</p>`:""}
+    <div class="acts-row"><a class="btn" href="${REPO}/tree/main/${W.path.startsWith("_資料/")?W.path.slice(4):W.path}">GitHubで開く</a><a class="btn" href="${REPO}/commits/main/${W.path.startsWith("_資料/")?W.path.slice(4):W.path}">更新の履歴</a></div>
+    <div class="stats"><div><b>${docs.length}</b><span>ファイル</span></div><div><b>${plots}</b><span>プロット</span></div><div><b>${fmt(workChars(W))}</b><span>合計文字数</span></div><div><b>${esc(i.upd||"—")}</b><span>最終更新（12/10時点）</span></div></div>
+    ${W.series==="資料"?"":`<h3>進行管理</h3>
+    <div class="wset" data-w="${esc(W.path)}">
+      <div><label for="ws">状態</label><select id="ws" data-wf="status">${Object.entries(STATUS).map(([k,v])=>`<option value="${k}"${k===i.status?" selected":""}>${v.label}</option>`).join("")}</select></div>
+      <div><label for="wt">進行管理の区分</label><select id="wt" data-wf="tier">${Object.entries(TIERS).map(([k,v])=>`<option value="${k}"${k===autoTier(W.path)?" selected":""}>${v.label}</option>`).join("")}</select></div>
+      <div><label for="wg">タグ（読点区切り）</label><input id="wg" data-wf="tags" value="${esc(i.tags.join("、"))}" placeholder="例：ラブコメ、中編"></div>
+    </div>
+    <label for="wn" style="display:block;font-size:12px;color:var(--sub);margin:12px 0 4px">次の一手・メモ</label>
+    <textarea class="notebox" id="wn" data-w="${esc(W.path)}" data-wf="note">${esc(i.note)}</textarea><div class="saved" id="savedMsg"></div>`}
+    <h3>中身</h3><div class="kids">${docs.slice().reverse().slice(0,0).join("")}${[...docs].sort((a,b)=>{const u=p=>/\/_[^/]*\//.test(p.slice(W.path.length))?1:0;return u(a)-u(b)}).map(p=>`<div class="kid" data-id="${esc("d:"+p)}" tabindex="0"><span class="ico">${docIcon}</span>
+      <div class="n"><div>${esc(p.slice((W.path.startsWith("_資料/")?W.path.slice(4):W.path).length+1).replace(TEXT_EXT,""))}</div><div class="meta">${kindChip(p)}${metaChips(p)}</div></div><span class="count">${fmtP(p)}</span></div>`).join("")}</div>
+  </div>`;
+}
+function mdToHtml(t,isMd){
+  const q=ui.q&&ui.qBody?norm(ui.q):"";
+  const hl=s=>{const e=esc(s);if(!q)return e;const i=norm(s).indexOf(q);return i<0||s.normalize("NFKC").length!==s.length?e:esc(s.slice(0,i))+"<mark>"+esc(s.slice(i,i+q.length))+"</mark>"+esc(s.slice(i+q.length))};
+  return t.replace(/^﻿/,"").split("\n").map(l=>{
+    if(l.trim()==="")return `<p class="blank"></p>`;
+    if(isMd){
+      const h=l.match(/^(#{1,4})\s+(.*)$/);if(h)return `<h${Math.min(h[1].length+2,5)}>${hl(h[2])}</h${Math.min(h[1].length+2,5)}>`;
+      if(/^\s*[-*]\s+/.test(l))return `<p class="li">・${hl(l.replace(/^\s*[-*]\s+/,"").replace(/\*\*/g,""))}</p>`;
+      if(/^-{3,}$/.test(l.trim()))return `<p class="blank"></p>`;
+      return `<p>${hl(l.replace(/\*\*/g,""))}</p>`;
+    }
+    return `<p>${hl(l)}</p>`;
+  }).join("");
+}
+function siblings(p){const w=workOf(p),W=WORKS[w];return W?W.files:[]}
+function renderDoc(p){
+  const v=$("#view"),w=workOf(p),W=WORKS[w];
+  if(!hasText(p)){v.innerHTML=`<div class="empty">本文を読み込み中…</div>`;fetchText(p).then(()=>{if(ui.sel==="d:"+p){renderDoc(p);renderTree()}}).catch(e=>{v.innerHTML=`<div class="empty">読み込めませんでした：${esc(e.message)}</div>`});return}
+  crumbs([W?W.series:"",W?W.title:"",fileName(p)]);
+  $("#seg").hidden=false;if(ui.mode==="tate")v.className="view tate-mode";
+  const sib=siblings(p),ix=sib.indexOf(p),prev=sib[ix-1],next=sib[ix+1];
+  const gp=W&&W.path.startsWith("_資料/")?p:p;
+  v.innerHTML=`<div class="doc-head"><h2>${esc(fileName(p))}</h2>
+    <div class="doc-info">${kindChip(p)}${W&&W.series!=="資料"?statusChip(winfo(W.path).status):""}<span class="sep"></span><span>${fmtP(p)}</span>
+      <span class="sep"></span><a href="${REPO}/blob/main/${esc(gp)}" style="color:var(--accent)">GitHubで開く</a><a href="${REPO}/commits/main/${esc(gp)}" style="color:var(--accent);margin-left:8px">履歴</a></div>
+    ${creditPanel(p)}</div>
+    <article class="prose">${mdToHtml(textOf(p),/\.md$/i.test(p))||`<p style="color:var(--sub)">（本文なし）</p>`}</article>
+    ${ui.mode==="tate"?"":`<div class="pager">${prev?`<button class="btn" data-id="${esc("d:"+prev)}">← ${esc(fileName(prev))}</button>`:"<span></span>"}${next?`<button class="btn" data-id="${esc("d:"+next)}">${esc(fileName(next))} →</button>`:""}</div>`}`;
+  v.scrollTop=0;
+}
+function allUserTags(){const t=new Set();Object.values(S.meta).forEach(m=>(m.tags||[]).forEach(x=>t.add(x)));return [...t]}
+function creditPanel(k){
+  const m=metaOf(k),ais=[...new Set([...S.aiList,...m.ai])];
+  return `<div class="credit" data-key="${esc(k)}">
+    <div><div class="lab">制作<small>${S.meta[k]?"":"ファイル名から自動判定。"}使ったAIか自力を選びます</small></div>
+      <div class="pick"><button class="tog selfbtn" data-cr="self" aria-pressed="${m.self}">自力</button>
+        ${ais.map(a=>`<button class="tog" data-cr="ai" data-v="${esc(a)}" aria-pressed="${m.ai.includes(a)}">${esc(a)}</button>`).join("")}
+        <input class="mini" data-cr="newai" placeholder="＋AIを追加" aria-label="AIの名前を追加"></div></div>
+    <div><div class="lab">タグ<small>Enter か「、」で追加</small></div>
+      <div class="pick">${m.tags.map(t=>`<span class="tchip">${esc(t)}<button data-cr="rmtag" data-v="${esc(t)}" aria-label="${esc(t)}を外す">×</button></span>`).join("")}
+        <input class="mini" data-cr="newtag" list="tagSuggest" placeholder="＋タグ" aria-label="タグを追加">
+        <datalist id="tagSuggest">${allUserTags().filter(t=>!m.tags.includes(t)).map(t=>`<option value="${esc(t)}">`).join("")}</datalist></div></div>
+  </div>`;
+}
+function creditAction(el,val){
+  const box=el.closest(".credit");if(!box)return;const k=box.dataset.key,m=structuredClone(metaOf(k)),kind=el.dataset.cr;
+  if(kind==="self"){m.self=!m.self;if(m.self)m.ai=[]}
+  if(kind==="ai"){const v=el.dataset.v;m.ai=m.ai.includes(v)?m.ai.filter(x=>x!==v):[...m.ai,v];if(m.ai.length)m.self=false}
+  if(kind==="rmtag")m.tags=m.tags.filter(x=>x!==el.dataset.v);
+  if(kind==="newai"){const v=(val||"").trim();if(!v)return;const hit=S.aiList.find(x=>norm(x)===norm(v));const n=hit||v;if(!hit)S.aiList.push(n);if(!m.ai.includes(n))m.ai.push(n);m.self=false}
+  if(kind==="newtag"){const add=(val||"").split(/[、,，]/).map(x=>x.trim()).filter(Boolean);if(!add.length)return;m.tags.push(...add)}
+  setMeta(k,m);const y=$("#view").scrollTop;render();$("#view").scrollTop=y;
+  if(kind==="newtag"||kind==="newai"){const i=document.querySelector(`[data-cr="${kind}"]`);i&&i.focus()}
+}
+function render(){renderTree();renderMain()}
+
+/* ========== 読み込み ========== */
+function stripRoot(paths){
+  const firsts=new Set(paths.map(p=>p.split("/")[0]));
+  if(firsts.size===1&&paths.every(p=>p.includes("/"))){const r=[...firsts][0];if(!["単独作品","目玉としっぽ"].includes(r)&&paths.some(p=>p.split("/").length>2))return r.length+1}
+  return 0;
+}
+function showLoading(msg,frac){$("#view").innerHTML=`<div class="welcome"><h2>読み込み中…</h2><p>${esc(msg)}</p><div class="progress"><i style="width:${Math.round((frac||0)*100)}%"></i></div></div>`}
+async function importZip(f){
+  if(!window.JSZip){toast("ZIPを開くライブラリを読み込めませんでした。通信状況を確認してください。",6000);return}
+  try{
+    showLoading(`${f.name}（${(f.size/1048576).toFixed(1)}MB）を開いています`,0);
+    const z=await JSZip.loadAsync(f);
+    const names=Object.keys(z.files).filter(p=>!z.files[p].dir);
+    const cut=stripRoot(names);const want=names.filter(p=>{const r=p.slice(cut);return (TEXT_EXT.test(r)||r==="index.csv")&&!skip(r)});
+    const out={};let i=0;
+    for(const p of want){out[p.slice(cut)]={path:p.slice(cut),text:(await z.file(p).async("string")).replace(/\r\n?/g,"\n")};
+      if(++i%60===0)showLoading(`${i} / ${want.length} ファイル`,i/want.length)}
+    await finishImport(out,"ZIP");
+  }catch(e){toast("読み込めませんでした："+e.message,6000);render()}
+}
+async function importDir(files){
+  const list=[...files].filter(f=>f.webkitRelativePath);if(!list.length)return;
+  const cut=stripRoot(list.map(f=>f.webkitRelativePath));const out={};let i=0;
+  for(const f of list){const r=f.webkitRelativePath.slice(cut);if(!(TEXT_EXT.test(r)||r==="index.csv")||skip(r))continue;
+    out[r]={path:r,text:(await f.text()).replace(/\r\n?/g,"\n")};if(++i%60===0)showLoading(`${i} ファイル`,0)}
+  await finishImport(out,"フォルダ");
+}
+async function finishImport(out,src){
+  const n=Object.keys(out).length;
+  if(!n){toast("原稿が見つかりませんでした。sanoya-novels のZIPかフォルダを選んでください。",6000);render();return}
+  const before=new Set(Object.keys(FILES));
+  FILES=out;const d=new Date();LOADED={at:`${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`,count:n,source:src};
+  const ok=await db.set("files",FILES);await db.set("loaded",LOADED);
+  build();
+  const added=Object.keys(FILES).filter(p=>!before.has(p)).length;
+  ui.sel="progress";render();
+  toast(`${n}ファイルを読み込みました${before.size?`（新しいファイル ${added}件）`:""}。${ok?"":"ブラウザに保存できなかったため、次回は読み込み直してください。"}`,6000);
+}
+
+
+/* ========== GitHub から直接読む（GitHub Pages に置いたとき） ========== */
+const GH=(()=>{if(!/\.github\.io$/.test(location.hostname)&&!/[?&]gh\b/.test(location.search))return null;
+  let c={};try{c=JSON.parse(localStorage.getItem("snv:cfg")||"{}")}catch(e){}
+  return Object.assign({owner:"ntaki-cmd",repo:"sanoya-novels",branch:"main",token:""},c)})();
+async function gh(path){
+  const h={"Accept":"application/vnd.github+json"};if(GH.token)h.Authorization="Bearer "+GH.token.replace(/\s+/g,"");
+  const r=await fetch("https://api.github.com/repos/"+encodeURIComponent(GH.owner)+"/"+encodeURIComponent(GH.repo)+path,{headers:h});
+  if(!r.ok){let m="";try{m=(await r.json()).message||""}catch(e){}throw new Error(r.status===401?"トークンが無効です（401）":r.status===404?"リポジトリが見つかりません（404）":r.status+" "+m)}
+  return r.json();
+}
+const vdb=(()=>{let p=null;const open=()=>p||(p=new Promise(res=>{try{const r=indexedDB.open("sanoya-novel-viewer",1);r.onupgradeneeded=()=>r.result.createObjectStore("kv");r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)}catch(e){res(null)}}));
+  return{async get(k){const d=await open();if(!d)return;return new Promise(res=>{try{const q=d.transaction("kv").objectStore("kv").get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>res()}catch(e){res()}})}}})();
+function b64utf8(b){const s=atob(String(b||"").replace(/\s/g,""));const u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return new TextDecoder("utf-8").decode(u)}
+async function blobText(sha){
+  const k="blob:"+sha;let t=await db.get(k);if(t!=null)return t;
+  t=await vdb.get(k);
+  if(t==null){const j=await gh("/git/blobs/"+sha);t=j.encoding==="base64"?b64utf8(j.content):String(j.content||"");t=t.replace(/^﻿/,"").replace(/\r\n?/g,"\n")}
+  db.set(k,t);return t;
+}
+async function fetchText(p){const f=FILES[p];if(!f||f.text!=null)return;f.text=await blobText(f.sha)}
+let fetching=false;
+async function fetchAll(){
+  if(fetching||!GH)return;fetching=true;
+  const todo=Object.values(FILES).filter(f=>f.text==null);let done=0,fail=0;
+  const work=async()=>{while(todo.length){const f=todo.shift();try{f.text=await blobText(f.sha)}catch(e){fail++}done++;if(done%40===0)toast(`本文を取り込み中… ${done} / ${done+todo.length}`,2000)}};
+  await Promise.all(Array.from({length:6},work));fetching=false;render();
+  toast(fail?`取り込みました（${fail}件は失敗。もう一度押すと再試行します）`:"本文をすべて取り込みました。",5000);
+}
+async function loadGitHub(manual){
+  try{
+    if(manual)toast("GitHub の最新を確認しています…",2000);
+    const c=await gh("/commits/"+encodeURIComponent(GH.branch));
+    let tree=await db.get("tree:"+c.sha);
+    if(!tree){const t=await gh("/git/trees/"+c.sha+"?recursive=1");
+      tree=t.tree.filter(x=>x.type==="blob"&&(TEXT_EXT.test(x.path)||x.path==="index.csv")&&!skip(x.path)).map(x=>({path:x.path,sha:x.sha,size:x.size}));
+      db.set("tree:"+c.sha,tree)}
+    const old=FILES;FILES={};
+    tree.forEach(f=>{FILES[f.path]={path:f.path,sha:f.sha,size:f.size,text:old[f.path]&&old[f.path].sha===f.sha?old[f.path].text:null}});
+    if(FILES["index.csv"])await fetchText("index.csv");
+    const d=new Date(((c.commit||{}).committer||{}).date||Date.now());
+    LOADED={at:`${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")} の版`,count:tree.length,source:"GitHub"};
+    build();render();if(manual)toast("最新の状態です。");
+  }catch(e){toast("GitHub から読み込めませんでした："+e.message,7000);ui.sel="home";render()}
+}
+function saveToken(){
+  const t=($("#tokIn")||{}).value||"";if(!t.trim())return;
+  let c={};try{c=JSON.parse(localStorage.getItem("snv:cfg")||"{}")}catch(e){}
+  c=Object.assign({owner:GH.owner,repo:GH.repo,branch:GH.branch},c,{token:t.trim()});GH.token=c.token;
+  try{localStorage.setItem("snv:cfg",JSON.stringify(c))}catch(e){}
+  $("#importBtn").textContent="最新に更新";loadGitHub(true);
+}
+function ghWelcome(){
+  return `<div class="welcome"><h2>GitHub の小説置き場につなぐ</h2>
+    <p>このページは AI小説ビューワーと同じ場所にあり、ビューワーで設定したアクセストークンをそのまま使います。開くたびに <code>${esc(GH.owner)}/${esc(GH.repo)}</code> の最新を読みます。</p>
+    ${GH.token?`<p>接続済みです。${LOADED?`最新：${esc(LOADED.at)}（${LOADED.count}ファイル）`:""}</p><div class="acts-row"><button class="btn primary big" data-act="reload">最新に更新</button><a class="btn big" href="./">ビューワーを開く</a></div>`
+    :`<p>まだトークンがありません。<a href="./">ビューワー</a>の「更新・接続」で設定するか、ここに入力してください。</p>
+      <div class="wset"><div><label for="tokIn">アクセストークン</label><input id="tokIn" type="password" placeholder="github_pat_..."></div></div>
+      <div class="acts-row"><button class="btn primary big" data-act="saveToken">接続する</button></div>`}
+    <p style="font-size:13px">本文は開いたときに取り込み、このブラウザに保存します（ビューワーで読んだ話はそのまま使います）。本文検索と正確な文字数には、左下の「本文をすべて取り込む」を使ってください。</p>
+    <p style="font-size:13px">状態・メモ・タグはこのブラウザに保存されます。claude.ai 版の管理ページとは「整理情報を書き出す／読み込む」で引き継げます。</p></div>`;
+}
+
+/* ========== 整理情報の書き出し・読み込み ========== */
+let DL;
+(async()=>{if(!(window.claude&&window.claude.use)){DL="local";return}try{DL=await window.claude.use("downloads")}catch(e){DL=null}})();
+async function exportSettings(){
+  const data=JSON.stringify({app:"novelshelf",kind:"settings-gh",version:1,exportedAt:new Date().toISOString(),work:S.work,meta:S.meta,aiList:S.aiList},null,1);
+  const d=new Date(),filename=`小説管理_整理情報_${d.getFullYear()}${String(d.getMonth()+1).padStart(2,"0")}${String(d.getDate()).padStart(2,"0")}.json`;
+  if(DL==="local"){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([data],{type:"application/json"}));a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);toast("整理情報を書き出しました。");return}
+  if(!DL){try{await navigator.clipboard.writeText(data);toast("ファイルを書き出せない表示のため、整理情報をクリップボードにコピーしました。")}catch(e){toast("この表示では書き出せません。")}return}
+  try{await DL.save({filename,data});toast("整理情報を書き出しました。")}
+  catch(e){if(e&&e.code==="declined")return;toast("書き出せませんでした："+(e&&e.message||"不明なエラー"),6000)}
+}
+async function importSettingsFile(f){
+  try{const o=JSON.parse(await f.text());
+    if(!(o&&o.app==="novelshelf"&&o.kind==="settings-gh")){toast("このページで書き出した整理情報のファイルを選んでください。",6000);return}
+    S={work:o.work||{},meta:o.meta||{},aiList:Array.isArray(o.aiList)&&o.aiList.length?o.aiList:[...DEFAULT_AI]};save();render();toast("整理情報を読み込みました。");
+  }catch(e){toast("読み込めませんでした："+e.message,6000)}
+}
+
+/* ========== イベント ========== */
+function select(id){
+  if(id.startsWith("s:")){const k=id+":closed";ui.open.has(k)?ui.open.delete(k):ui.open.add(k);renderTree();return}
+  if(id.startsWith("f:")){ui.open.has(id)?ui.open.delete(id):ui.open.add(id);renderTree();return}
+  if(id.startsWith("w:")){if(ui.sel===id&&ui.open.has(id))ui.open.delete(id);else ui.open.add(id)}
+  if(id.startsWith("d:")){const w=workOf(id.slice(2));if(w)ui.open.add("w:"+w);$("#app").classList.remove("drawer")}
+  if(id.startsWith("w:")&&!ui.q)$("#app").classList.remove("drawer");
+  ui.sel=id;render();
+}
+document.addEventListener("click",e=>{
+  const cr=e.target.closest("button[data-cr]");if(cr){creditAction(cr);return}
+  const g=e.target.closest("[data-go]");if(g){ui.sel=g.dataset.go;$("#app").classList.remove("drawer");render();return}
+  const a=e.target.closest("[data-act]");
+  if(a){const act=a.dataset.act;
+    if(act==="import")$("#file").click();
+    if(act==="importDir")$("#dir").click();
+    if(act==="exportSettings")exportSettings();
+    if(act==="importSettings")$("#settingsFile").click();
+    if(act==="fetchAll")fetchAll();
+    if(act==="reload")loadGitHub(true);
+    if(act==="saveToken")saveToken();
+    return}
+  const r=e.target.closest("[data-id]");if(r){select(r.dataset.id);return}
+  const fl=e.target.closest("[data-filter]");if(fl){ui.filter=ui.filter===fl.dataset.filter?null:fl.dataset.filter;renderTree();return}
+  const m=e.target.closest("[data-m]");if(m){ui.mode=m.dataset.m;document.querySelectorAll("#seg button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.m===ui.mode));renderMain();return}
+});
+let noteT;
+function wField(el){
+  const box=el.closest("[data-w]")||el;const w=box.dataset.w||el.dataset.w,f=el.dataset.wf;if(!w||!f)return;
+  let v=el.value;if(f==="tags")v=v.split(/[、,，]/).map(x=>x.trim()).filter(Boolean);
+  setW(w,{[f]:v});const s=$("#savedMsg");if(s)s.textContent="保存しました";
+}
+document.addEventListener("change",e=>{if(e.target.dataset&&e.target.dataset.wf){wField(e.target);if(e.target.tagName==="SELECT")renderTree()}});
+document.addEventListener("input",e=>{
+  const t=e.target;
+  if(t.dataset&&t.dataset.wf==="note"){clearTimeout(noteT);noteT=setTimeout(()=>wField(t),500);return}
+  if(t.matches&&t.matches('input[data-cr="newtag"]')&&/[、,，]$/.test(t.value)&&!e.isComposing)creditAction(t,t.value);
+});
+document.addEventListener("keydown",e=>{
+  const t=e.target;
+  if(t.matches&&t.matches("input[data-cr]")&&e.key==="Enter"&&!e.isComposing){e.preventDefault();creditAction(t,t.value);return}
+  if((e.key==="Enter"||e.key===" ")&&t.dataset&&t.dataset.id&&t.tagName!=="BUTTON"){e.preventDefault();select(t.dataset.id)}
+  if(e.key==="Escape")toggleSkin(false);
+});
+let qT;
+$("#q").addEventListener("input",e=>{ui.q=e.target.value;clearTimeout(qT);qT=setTimeout(renderTree,ui.qBody?250:0)});
+$("#qBody").addEventListener("change",e=>{ui.qBody=e.target.checked;renderTree()});
+$("#importBtn").onclick=()=>{if(GH&&GH.token){loadGitHub(true)}else{ui.sel="home";render()}};
+$("#file").onchange=e=>{const f=e.target.files[0];if(f)importZip(f);e.target.value=""};
+$("#dir").onchange=e=>{importDir(e.target.files);e.target.value=""};
+$("#settingsFile").onchange=e=>{const f=e.target.files[0];if(f)importSettingsFile(f);e.target.value=""};
+$("#menu").onclick=()=>$("#app").classList.add("drawer");
+$("#scrim").onclick=()=>$("#app").classList.remove("drawer");
+
+/* ========== 配色 ========== */
+const SKINS=[{k:"auto",label:"自動",c:["#E2E5EA","#2E4A7A","#1B2230","#C9A45C"]},{k:"ainezu",label:"藍鼠",c:["#EDEFF2","#E2E5EA","#F8F9FA","#2E4A7A"]},{k:"kinari",label:"生成りと朱",c:["#EFE9DD","#E5DDCC","#FAF6EE","#B5452F"]},{k:"wakatake",label:"若竹",c:["#EEF1EC","#E1E8DF","#F9FBF8","#2F5D50"]},{k:"kosho",label:"古書",c:["#E9DFCF","#46322A","#F6EFE3","#8C4A2F"]},{k:"yoru",label:"夜の書斎",c:["#141922","#1B2230","#10141B","#C9A45C"]},{k:"yoiyami",label:"宵闇と紅",c:["#17121A","#1F1822","#120E14","#C2414F"]}];
+function applySkin(k){if(!SKINS.some(x=>x.k===k))k="auto";document.documentElement.setAttribute("data-skin",k);try{localStorage.setItem(LSK,k)}catch(e){}
+  $("#skinPop").innerHTML=SKINS.map(x=>`<button class="skin" role="menuitemradio" aria-checked="${x.k===k}" data-skin="${x.k}"><span class="strip">${x.c.map(c=>`<i style="background:${c}"></i>`).join("")}</span><span class="lbl">${x.label}</span></button>`).join("")}
+function toggleSkin(open){const p=$("#skinPop"),b=$("#skinBtn");open=open??p.hidden;p.hidden=!open;b.setAttribute("aria-expanded",open)}
+$("#skinBtn").onclick=e=>{e.stopPropagation();toggleSkin()};
+$("#skinPop").addEventListener("click",e=>{e.stopPropagation();const b=e.target.closest("[data-skin]");if(b){applySkin(b.dataset.skin);toggleSkin(false)}});
+document.addEventListener("click",()=>toggleSkin(false));
+(()=>{let k="auto";try{k=localStorage.getItem(LSK)||"auto"}catch(e){}applySkin(k)})();
+
+/* ========== 起動 ========== */
+load();build();
+if(GH){$("#importBtn").textContent=GH.token?"最新に更新":"接続";$(".side-head h1").innerHTML=`書庫 <a href="./" style="font-size:11px;font-weight:400;color:var(--sub);margin-left:6px">ビューワーへ</a>`}
+render();
+if(GH){if(GH.token)loadGitHub(false);else{ui.sel="home";render()}}
+else(async()=>{const f=await db.get("files");const l=await db.get("loaded");if(f&&Object.keys(f).length){FILES=f;LOADED=l||null;build();render()}})();
+}
+</script>
+</body>
+</html>
