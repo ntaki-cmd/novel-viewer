@@ -80,6 +80,20 @@ header .title b{color:var(--fg);font-weight:700}
 .pager button span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pager button:disabled{visibility:hidden}
 
+/* ===== editor ===== */
+body.editing #reader{overflow:hidden}
+body.editing #view{height:100%}
+#editor{height:100%;display:flex;flex-direction:column}
+.edbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel)}
+.edbar .edst{flex:1;min-width:8em;font-size:12px;color:var(--sub)}
+.edbar .btn{padding:6px 12px;font-size:13px}
+.edbar .btn:disabled{opacity:.5;cursor:default}
+.edmsg{padding:10px 14px;border-bottom:1px solid var(--line);background:var(--hl);font-size:13px;line-height:1.7}
+.edmsg[hidden]{display:none}
+.edmsg a{color:var(--accent)}
+.edmsg .btnrow{margin-top:8px}
+#edText{flex:1;min-height:0;display:block;width:100%;max-width:var(--width);margin:0 auto;padding:24px;border:none;outline:none;resize:none;border-radius:0;background:var(--bg);color:var(--fg);font-family:var(--font);font-size:var(--size);line-height:var(--lh);letter-spacing:.02em;word-break:break-word}
+
 /* home */
 .home{max-width:760px;margin:0 auto;padding:36px 24px 60px;line-height:1.7}
 .home h1{font-size:22px;margin:0 0 4px}
@@ -148,6 +162,7 @@ input[type=range],input[type=checkbox]{accent-color:var(--accent)}
   body.side-closed #side{margin-left:0;transform:translateX(-105%)}
   #side{transition:transform .2s}
   #text{padding:28px 18px}
+  #edText{padding:20px 18px}
 }
 </style>
 </head>
@@ -310,17 +325,19 @@ const S = {
   current: null,        // path
   currentText: null,
   openDirs: new Set(LS.get("openDirs", [])),
-  loading: false
+  loading: false,
+  edit: null            // 編集中の情報 {path, sha, orig, bom, crlf, ...}
 };
 
 /* ========== GitHub API ========== */
-async function gh(path){
+async function gh(path, opts = {}){
   // ブラウザからGitHub APIを呼ぶため、CORSで許可されているヘッダー（Accept / Authorization）だけを送る
   const headers = { "Accept": "application/vnd.github+json" };
   if (cfg.token) headers["Authorization"] = "Bearer " + cfg.token.replace(/\s+/g, "");
   let res;
   try{
-    res = await fetch("https://api.github.com" + path, { headers });
+    // no-cache：GitHubの応答はブラウザに60秒残るため、保存直後に古い版が出ないよう毎回確認する
+    res = await fetch("https://api.github.com" + path, Object.assign({ headers, cache:"no-cache" }, opts));
   }catch(e){
     const err = new Error(location.protocol === "file:" || location.protocol === "https:" || location.protocol === "http:"
       ? "GitHubに接続できませんでした（" + e.message + "）。インターネット接続を確認してください。Claudeのアプリ内のプレビューで開いている場合は、ファイルをダウンロードしてChromeやSafariなどのブラウザで開いてください。"
@@ -335,7 +352,7 @@ async function gh(path){
     else if (res.status === 404) msg = "リポジトリかブランチが見つかりません（404）。トークンにこのリポジトリの読み取り権限があるか確認してください。";
     else if (res.status === 403) msg = "アクセスが拒否されました（403）。トークンの権限か、API回数制限を確認してください。";
     if (detail && !msg.includes(detail)) msg += "（GitHubの応答：" + detail + "）";
-    const e = new Error(msg); e.status = res.status; throw e;
+    const e = new Error(msg); e.status = res.status; e.detail = detail; throw e;
   }
   return res.json();
 }
@@ -375,6 +392,7 @@ async function loadLatest(opts = {}){
     if (opts.toast) toast(changed && opts.prevSha && opts.prevSha !== sha ? "新しい更新を読み込みました" : "最新の状態です");
     // re-render current view
     if (opts.goHome){ showHome(); }
+    else if (S.edit){ /* 編集中は画面を描き直さない */ }
     else if (S.current){
       const f = S.files.find(x => x.path === S.current);
       if (f) await openFile(S.current, { keepScroll:true });
@@ -387,7 +405,8 @@ async function loadLatest(opts = {}){
   }catch(e){
     console.error(e);
     setStatus("");
-    if (e.status === 401 || e.status === 404){ showSetup(e.message); }
+    if (S.edit) toast("最新の確認に失敗しました（編集は続けられます）");
+    else if (e.status === 401 || e.status === 404){ showSetup(e.message); }
     else showError(e.message || String(e));
   }finally{
     S.loading = false;
@@ -613,6 +632,7 @@ let scrollSaveT = 0;
 
 async function openFile(path, opts = {}){
   const f = S.files.find(x => x.path === path); if (!f) return;
+  leaveEdit();
   const isNew = S.current !== path;
   S.current = path;
   document.querySelectorAll("#tree .row.file.active").forEach(r => r.classList.remove("active"));
@@ -638,7 +658,7 @@ async function openFile(path, opts = {}){
   view().innerHTML = `
     <article id="text">
       <div class="doc-title">${esc(displayName(path))}</div>
-      <div class="doc-sub"><span>${esc(sub)}　·　${stats(text).noSpace.toLocaleString()}字</span><button class="copybtn" data-copy><svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>本文をすべてコピー</button></div>
+      <div class="doc-sub"><span>${esc(sub)}　·　${stats(text).noSpace.toLocaleString()}字</span><button class="copybtn" data-copy><svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>本文をすべてコピー</button>${TEXTY.test(name) ? `<button class="copybtn" data-edit><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>${LS.get(draftKey(path), null) ? "編集（下書きあり）" : "編集"}</button>` : ""}</div>
       ${body}
     </article>
     <div class="copyrow"><button class="copybtn" data-copy><svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>本文をすべてコピー</button></div>
@@ -646,6 +666,7 @@ async function openFile(path, opts = {}){
       <button class="prev" ${prev ? "" : "disabled"} data-p="${prev ? esc(prev) : ""}"><small>← 前</small><span>${prev ? esc(displayName(prev)) : ""}</span></button>
       <button class="next" ${next ? "" : "disabled"} data-p="${next ? esc(next) : ""}"><small>次 →</small><span>${next ? esc(displayName(next)) : ""}</span></button>
     </nav>`;
+  view().querySelectorAll("[data-edit]").forEach(b => b.onclick = () => startEdit());
   view().querySelectorAll("[data-copy]").forEach(b => b.onclick = () => copyCurrentText());
   view().querySelectorAll(".pager button").forEach(b => b.onclick = () => { if (b.dataset.p){ openFile(b.dataset.p); revealInTree(b.dataset.p); } });
   const rd = $("#reader");
@@ -666,6 +687,7 @@ function updateHeader(){
 }
 
 function showHome(){
+  leaveEdit();
   S.current = null; S.currentText = null;
   LS.del("last");
   updateHeader();
@@ -711,31 +733,186 @@ function openWork(folder){
 }
 
 function showSetup(msg){
+  leaveEdit();
   view().innerHTML = `<div class="center">
     <h1>GitHubとの接続</h1>
     ${msg ? `<p class="err">${esc(msg)}</p>` : ""}
-    <p class="note">小説置き場（<b>${esc(cfg.owner)}/${esc(cfg.repo)}</b>）は非公開リポジトリなので、読み取り用のアクセストークンが必要です。最初の一度だけ設定してください。</p>
+    <p class="note">小説置き場（<b>${esc(cfg.owner)}/${esc(cfg.repo)}</b>）は非公開リポジトリなので、アクセストークンが必要です。最初の一度だけ設定してください。</p>
     <ol>
       <li><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHubのトークン作成ページ（Fine-grained token）</a>を開く</li>
       <li>Token name は「小説ビューワー」など。Expiration（有効期限）はお好みで</li>
       <li>Repository access →「Only select repositories」で <b>${esc(cfg.repo)}</b> を選ぶ</li>
-      <li>Permissions → Repository permissions → <b>Contents</b> を「<b>Read-only</b>」にする</li>
+      <li>Permissions → Repository permissions → <b>Contents</b> を「<b>Read and write</b>」にする（読むだけなら「Read-only」）</li>
       <li>「Generate token」を押し、表示された <code>github_pat_…</code> を下に貼り付ける</li>
     </ol>
     <div class="field">アクセストークン<input id="setupToken" type="password" placeholder="github_pat_..." value="${esc(cfg.token)}"></div>
     <div class="btnrow"><button class="btn pri" id="setupGo">接続する</button></div>
-    <p class="note">トークンはこのブラウザの中だけに保存され、GitHub以外には送信されません。読み取り専用なので、ビューワーから原稿が書き換わることはありません。</p>
+    <p class="note">トークンはこのブラウザの中だけに保存され、GitHub以外には送信されません。原稿が書き換わるのは、編集画面で「保存」を押したときだけです。</p>
   </div>`;
   $("#setupGo").onclick = () => { cfg.token = $("#setupToken").value.trim(); LS.set("cfg", cfg); loadLatest({ restore:true }); };
   $("#setupToken").onkeydown = e => { if (e.key === "Enter") $("#setupGo").click(); };
 }
 function showError(msg){
+  leaveEdit();
   view().innerHTML = `<div class="center"><h1>読み込めませんでした</h1><p class="err">${esc(msg)}</p>
     <div class="btnrow"><button class="btn pri" id="errRetry">再読み込み</button><button class="btn" id="errConn">接続設定</button></div>
     <p class="note">ネットワークにつながっているか確認してください。以前に読んだ本文はブラウザ内に残っています。</p></div>`;
   $("#errRetry").onclick = () => loadLatest({ restore:true });
   $("#errConn").onclick = () => openDrawer("conn");
 }
+
+/* ========== editor ========== */
+const PERM_URL = "https://github.com/settings/personal-access-tokens";
+const draftKey = path => `draft:${cfg.owner}/${cfg.repo}/${cfg.branch}/${path}`;
+const filePath = path => `${repoPath()}/contents/${path.split("/").map(encodeURIComponent).join("/")}`;
+function encodeBase64Utf8(text){
+  const bytes = new TextEncoder().encode(text); let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+// 表示用の本文はBOMと改行コードをそろえてあるので、元の形式を調べておき保存時に戻す
+async function readOriginal(sha){
+  const j = await gh(`${repoPath()}/git/blobs/${sha}`);
+  const bytes = Uint8Array.from(atob(j.content.replace(/\s/g, "")), c => c.charCodeAt(0));
+  let raw;
+  try{ raw = new TextDecoder("utf-8", { fatal:true, ignoreBOM:true }).decode(bytes); }
+  catch(e){ throw new Error("UTF-8以外の文字コードのため、ここでは編集できません"); }
+  const crlf = (raw.match(/\r\n/g) || []).length, lf = (raw.match(/\n/g) || []).length - crlf;
+  return { bom:raw.startsWith("\uFEFF"), crlf:crlf > lf, text:raw.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n") };
+}
+async function startEdit(){
+  const path = S.current, f = S.files.find(x => x.path === path);
+  if (!f || S.edit) return;
+  const btn = view().querySelector("[data-edit]"); if (btn) btn.disabled = true;
+  const draft = LS.get(draftKey(path), null);
+  let org, sha = f.sha;
+  try{ org = await readOriginal(sha); }
+  catch(e){ if (btn) btn.disabled = false; toast("編集を始められません：" + e.message); return; }
+  if (S.current !== path || S.edit) return;
+  if (draft) sha = draft.sha;   // 下書きの元になった版。GitHub側が進んでいれば保存時に止まる
+  // 読んでいた位置を引き継ぐ
+  const rd = $("#reader"), sub = view().querySelector(".doc-sub");
+  const offset = sub ? sub.getBoundingClientRect().bottom - rd.getBoundingClientRect().top + rd.scrollTop : 0;
+  const top = Math.max(0, rd.scrollTop - offset);
+  const ed = S.edit = { path, sha, key:draftKey(path), orig:org.text, bom:org.bom, crlf:org.crlf, offset, saving:false, timer:0 };
+  document.body.classList.add("editing");
+  view().innerHTML = `<div id="editor">
+    <div class="edbar"><span class="edst" id="edStat"></span>
+      <button class="btn" id="edDiscard">変更を破棄</button><button class="btn" id="edClose">閉じる</button><button class="btn pri" id="edSave">保存</button></div>
+    <div class="edmsg" id="edMsg" hidden></div>
+    <textarea id="edText" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="本文の編集"></textarea></div>`;
+  const ta = $("#edText");
+  ta.value = draft ? draft.text : org.text;
+  rd.scrollTop = 0; fitEditor(); ta.scrollTop = top;
+  ta.oninput = () => { edStat(); clearTimeout(ed.timer); ed.timer = setTimeout(() => flushDraft(ed), 400); };
+  $("#edSave").onclick = () => saveEdit();
+  $("#edClose").onclick = () => closeEdit();
+  $("#edDiscard").onclick = () => {
+    if (!confirm("このファイルの未保存の変更を破棄しますか？")) return;
+    clearTimeout(ed.timer); ta.value = ed.orig; LS.del(ed.key); closeEdit();
+  };
+  edStat();
+  if (draft) edMsg(draft.sha === f.sha ? "前回の下書きを開きました。まだGitHubには保存されていません。" : "前回の下書きを開きました。下書きのあとにGitHub側の原稿が更新されています。保存を押すと、上書きするか確認します。");
+}
+const edDirty = ed => { const ta = $("#edText"); return !!ta && ta.value !== ed.orig; };
+function edStat(){
+  const ed = S.edit, ta = $("#edText"); if (!ed || !ta) return;
+  const dirty = edDirty(ed);
+  $("#edStat").textContent = `${stats(ta.value).noSpace.toLocaleString()}字　·　${ed.saving ? "保存中…" : dirty ? "未保存の変更あり" : "変更なし"}`;
+  $("#edSave").disabled = ed.saving || !dirty; $("#edDiscard").disabled = ed.saving || !dirty; $("#edClose").disabled = ed.saving;
+  ta.readOnly = ed.saving;
+}
+function edMsg(html){ const m = $("#edMsg"); if (!m) return; m.innerHTML = html || ""; m.hidden = !html; }
+// 下書きをこのブラウザに残す。残せたら true
+function flushDraft(ed){
+  clearTimeout(ed.timer);
+  const ta = $("#edText"); if (!ta) return true;
+  if (!edDirty(ed)){ LS.del(ed.key); return true; }
+  const v = { sha:ed.sha, text:ta.value };
+  LS.set(ed.key, v);
+  const back = LS.get(ed.key, null);
+  return !!back && back.text === v.text;
+}
+// 別の画面へ移るとき：未保存の変更は下書きとして残す
+function leaveEdit(){
+  const ed = S.edit; if (!ed) return;
+  if (!ed.saving && edDirty(ed)) toast(flushDraft(ed) ? "未保存の変更を下書きに残しました" : "下書きを残せませんでした");
+  endEdit(ed);
+}
+function endEdit(ed){ clearTimeout(ed.timer); S.edit = null; document.body.classList.remove("editing"); $("#app").style.height = ""; }
+function closeEdit(){
+  const ed = S.edit; if (!ed || ed.saving) return;
+  if (edDirty(ed) && !flushDraft(ed)){ edMsg("下書きをこのブラウザに残せませんでした。閉じると変更が消えるため、先に保存してください。"); return; }
+  const scroll = $("#edText").scrollTop + ed.offset;
+  openFile(ed.path, { scroll });
+}
+async function saveEdit(){
+  const ed = S.edit; if (!ed || ed.saving) return;
+  if (!edDirty(ed)){ toast("変更はありません"); return; }
+  const text = $("#edText").value;
+  flushDraft(ed); ed.saving = true; edMsg(""); edStat();
+  while (S.loading) await new Promise(r => setTimeout(r, 100));
+  S.loading = true;
+  let done = null, stale = false;
+  try{
+    const body = (ed.bom ? "\uFEFF" : "") + (ed.crlf ? text.replace(/\n/g, "\r\n") : text);
+    const r = await gh(filePath(ed.path), { method:"PUT", body:JSON.stringify({
+      message:`ビューワーから編集：${displayName(ed.path)}`, content:encodeBase64Utf8(body), sha:ed.sha, branch:cfg.branch }) });
+    await idb.set("blob:" + r.content.sha, text);
+    S.files = S.files.map(f => f.path === ed.path ? { path:f.path, sha:r.content.sha, size:r.content.size } : f);
+    const parent = r.commit.parents && r.commit.parents[0];
+    if (parent && parent.sha === S.sha){
+      S.sha = r.commit.sha; S.commitDate = r.commit.committer.date; S.loadedAt = new Date().toISOString();
+      LS.set("lastSha", S.sha); await idb.set("tree:" + S.sha, S.files);
+    } else stale = true;   // ほかの更新も入っているので、あとで一覧を取り直す
+    LS.del(ed.key);
+    done = r;
+  }catch(e){
+    console.error(e);
+    ed.saving = false;
+    if (S.edit !== ed) toast("保存できませんでした。変更は下書きに残っています");
+    else { edStat(); saveFailed(ed, e); }
+  }finally{ S.loading = false; }
+  if (!done) return;
+  buildTree(); renderTree(); renderFoot(); renderConn();
+  toast("GitHubに保存しました");
+  if (S.edit === ed){
+    const scroll = $("#edText").scrollTop + ed.offset;
+    endEdit(ed);
+    await openFile(ed.path, { scroll });
+  }
+  if (stale) loadLatest({});
+}
+function saveFailed(ed, e){
+  const keep = "<br>書いた内容は消えていません（下書きとしてこのブラウザに残っています）。";
+  if (e.status === 409){
+    const url = `https://github.com/${cfg.owner}/${cfg.repo}/blob/${encodeURIComponent(cfg.branch)}/${ed.path.split("/").map(encodeURIComponent).join("/")}`;
+    edMsg(`<b>編集を始めたあとに、GitHub側の原稿が更新されています。</b>${keep}<br><a href="${esc(url)}" target="_blank" rel="noopener">GitHub側の今の原稿を見る</a>
+      <div class="btnrow"><button class="btn" id="edForce">自分の版で上書きする</button><button class="btn" id="edCopy">自分の版をコピー</button></div>`);
+    $("#edCopy").onclick = () => copyText($("#edText").value);
+    $("#edForce").onclick = async () => {
+      if (!confirm("GitHub側の更新内容を、いま編集中の本文で置き換えます。よろしいですか？\n（前の版はGitHubの変更履歴に残ります）")) return;
+      try{ ed.sha = (await gh(`${filePath(ed.path)}?ref=${encodeURIComponent(cfg.branch)}`)).sha; }
+      catch(err){ edMsg(esc(err.message) + keep); return; }
+      if (S.edit === ed) saveEdit();
+    };
+  } else if (e.status === 403 || e.status === 404){
+    edMsg(`<b>保存できませんでした。トークンに書き込み権限がないようです。</b>${keep}<br>
+      <a href="${PERM_URL}" target="_blank" rel="noopener">GitHubのトークン一覧</a>でこのビューワー用のトークンを開き、Edit → Repository permissions → <b>Contents</b> を「<b>Read and write</b>」に変えて更新したあと、もう一度「保存」を押してください。
+      ${e.detail ? `<br><span class="note">GitHubの応答：${e.status} ${esc(e.detail)}</span>` : ""}`);
+  } else edMsg(`<b>保存できませんでした。</b> ${esc(e.message)}${keep}`);
+}
+// スマホのキーボードが出ている間は、見えている高さに合わせる
+function fitEditor(){
+  const vv = window.visualViewport; if (!S.edit || !vv || vv.scale > 1.01) return;
+  $("#app").style.height = vv.height + "px"; window.scrollTo(0, 0);
+}
+if (window.visualViewport) window.visualViewport.addEventListener("resize", fitEditor);
+window.addEventListener("pagehide", () => { if (S.edit && !S.edit.saving) flushDraft(S.edit); });
+window.addEventListener("beforeunload", e => { if (S.edit && (S.edit.saving || !flushDraft(S.edit))){ e.preventDefault(); e.returnValue = ""; } });
+document.addEventListener("keydown", e => {
+  if (S.edit && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s"){ e.preventDefault(); saveEdit(); }
+});
 
 /* ========== drawer panes ========== */
 function fmtDate(iso){
@@ -846,8 +1023,8 @@ function selectTab(tab){
   document.querySelectorAll(".tabs [data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
   document.querySelectorAll(".pane").forEach(p => p.classList.toggle("on", p.id === "pane-" + tab));
 }
-async function copyCurrentText(){
-  const text = S.currentText;
+const copyCurrentText = () => copyText(S.edit ? $("#edText").value : S.currentText);
+async function copyText(text){
   if (text == null){ toast("コピーする本文がありません"); return; }
   let ok = false;
   try{ if (navigator.clipboard && window.isSecureContext){ await navigator.clipboard.writeText(text); ok = true; } }catch(e){}

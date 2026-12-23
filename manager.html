@@ -577,7 +577,7 @@ const GH=(()=>{if(!/\.github\.io$/.test(location.hostname)&&!/[?&]gh\b/.test(loc
   return Object.assign({owner:"ntaki-cmd",repo:"sanoya-novels",branch:"main",token:""},c)})();
 async function gh(path){
   const h={"Accept":"application/vnd.github+json"};if(GH.token)h.Authorization="Bearer "+GH.token.replace(/\s+/g,"");
-  const r=await fetch("https://api.github.com/repos/"+encodeURIComponent(GH.owner)+"/"+encodeURIComponent(GH.repo)+path,{headers:h});
+  const r=await fetch("https://api.github.com/repos/"+encodeURIComponent(GH.owner)+"/"+encodeURIComponent(GH.repo)+path,{headers:h,cache:"no-cache"});
   if(!r.ok){let m="";try{m=(await r.json()).message||""}catch(e){}throw new Error(r.status===401?"トークンが無効です（401）":r.status===404?"リポジトリが見つかりません（404）":r.status+" "+m)}
   return r.json();
 }
